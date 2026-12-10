@@ -101,6 +101,7 @@ public class ChatService {
 
     public SseEmitter streamChat(UserPrincipal user, ChatSendRequest req) {
         SseEmitter emitter = new SseEmitter(120_000L);
+        emitter.onTimeout(emitter::complete);
         PreparedChat prepared = prepareChatTurn(user, req);
 
         CompletableFuture.runAsync(() -> {
@@ -132,11 +133,17 @@ public class ChatService {
                 emitter.send(SseEmitter.event().name("done").data(objectMapper.writeValueAsString(donePayload)));
                 emitter.complete();
             } catch (Exception ex) {
+                boolean errorEventSent = false;
                 try {
                     emitter.send(SseEmitter.event().name("error").data(Map.of("message", ex.getMessage() != null ? ex.getMessage() : "AI 服务调用失败")));
+                    errorEventSent = true;
                 } catch (Exception ignored) {
                 }
-                emitter.completeWithError(ex);
+                if (errorEventSent) {
+                    emitter.complete();
+                } else {
+                    emitter.completeWithError(ex);
+                }
             }
         });
 
