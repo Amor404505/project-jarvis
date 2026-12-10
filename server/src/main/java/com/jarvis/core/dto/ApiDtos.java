@@ -1,5 +1,6 @@
 package com.jarvis.core.dto;
 
+import com.fasterxml.jackson.annotation.JsonAlias;
 import com.fasterxml.jackson.annotation.JsonCreator;
 import com.fasterxml.jackson.annotation.JsonIgnoreProperties;
 import jakarta.validation.constraints.NotBlank;
@@ -39,17 +40,30 @@ public final class ApiDtos {
             String provider,
             String model,
             Long providerConfigId,
-            String sceneKey
+            String sceneKey,
+            List<Long> kbIds,
+            String executionMode
     ) {
         @JsonCreator
         public ChatSendRequest {}
 
         public ChatSendRequest(Long conversationId, String message, String provider, String model) {
-            this(conversationId, message, provider, model, null, null);
+            this(conversationId, message, provider, model, null, null, null, null);
         }
 
         public ChatSendRequest(Long conversationId, String message, String provider, String model, Long providerConfigId) {
-            this(conversationId, message, provider, model, providerConfigId, null);
+            this(conversationId, message, provider, model, providerConfigId, null, null, null);
+        }
+
+        public ChatSendRequest(
+                Long conversationId,
+                String message,
+                String provider,
+                String model,
+                Long providerConfigId,
+                String sceneKey
+        ) {
+            this(conversationId, message, provider, model, providerConfigId, sceneKey, null, null);
         }
     }
 
@@ -107,7 +121,9 @@ public final class ApiDtos {
             AiTokenUsage usage,
             String route_reason,
             Integer latency_ms,
-            Boolean fallback_used
+            Boolean fallback_used,
+            List<KnowledgeCitationView> citations,
+            Map<String, Object> agent_task
     ) {
         @JsonCreator
         public AiChatResponse {}
@@ -121,9 +137,37 @@ public final class ApiDtos {
                 List<AiPendingConfirmation> pending_confirmations,
                 AiTokenUsage usage,
                 String route_reason,
+                Integer latency_ms,
+                Boolean fallback_used
+        ) {
+            this(
+                    reply,
+                    provider,
+                    model,
+                    tool_calls,
+                    side_effects,
+                    pending_confirmations,
+                    usage,
+                    route_reason,
+                    latency_ms,
+                    fallback_used,
+                    null,
+                    null
+            );
+        }
+
+        public AiChatResponse(
+                String reply,
+                String provider,
+                String model,
+                List<AiToolCall> tool_calls,
+                List<AiSideEffect> side_effects,
+                List<AiPendingConfirmation> pending_confirmations,
+                AiTokenUsage usage,
+                String route_reason,
                 Integer latency_ms
         ) {
-            this(reply, provider, model, tool_calls, side_effects, pending_confirmations, usage, route_reason, latency_ms, null);
+            this(reply, provider, model, tool_calls, side_effects, pending_confirmations, usage, route_reason, latency_ms, null, null, null);
         }
 
         public AiChatResponse(
@@ -134,7 +178,7 @@ public final class ApiDtos {
                 List<AiSideEffect> side_effects,
                 List<AiPendingConfirmation> pending_confirmations
         ) {
-            this(reply, provider, model, tool_calls, side_effects, pending_confirmations, null, null, null, null);
+            this(reply, provider, model, tool_calls, side_effects, pending_confirmations, null, null, null, null, null, null);
         }
     }
 
@@ -145,8 +189,22 @@ public final class ApiDtos {
             String provider,
             String model,
             List<AiToolCall> toolCalls,
-            List<Map<String, Object>> pendingActions
-    ) {}
+            List<Map<String, Object>> pendingActions,
+            List<KnowledgeCitationView> citations,
+            Map<String, Object> agentTask
+    ) {
+        public ChatSendResponse(
+                Long conversationId,
+                String conversationTitle,
+                String reply,
+                String provider,
+                String model,
+                List<AiToolCall> toolCalls,
+                List<Map<String, Object>> pendingActions
+        ) {
+            this(conversationId, conversationTitle, reply, provider, model, toolCalls, pendingActions, List.of(), null);
+        }
+    }
 
     public record WsTicketResponse(String ticket, long expiresInSeconds) {}
 
@@ -349,12 +407,13 @@ public final class ApiDtos {
             Double scoreThreshold
     ) {}
 
+    @JsonIgnoreProperties(ignoreUnknown = true)
     public record KnowledgeCitationView(
-            Long kbId,
-            String kbName,
-            Long docId,
+            @JsonAlias("kb_id") Long kbId,
+            @JsonAlias("kb_name") String kbName,
+            @JsonAlias("doc_id") Long docId,
             String filename,
-            int chunkIndex,
+            @JsonAlias("chunk_index") int chunkIndex,
             double score,
             String snippet
     ) {}
@@ -453,5 +512,44 @@ public final class ApiDtos {
             String riskLevel,
             Boolean enabled,
             Integer timeoutSeconds
+    ) {}
+
+    public record AgentTaskExecuteRequest(
+            List<Long> kbIds
+    ) {}
+
+    public record LayeredMemoryUpsertRequest(
+            @NotBlank(message = "记忆层级不能为空")
+            @Size(max = 24, message = "记忆层级长度不能超过 24 个字符")
+            String memoryLayer,
+            @Size(max = 64, message = "作用域标识长度不能超过 64 个字符")
+            String scopeRef,
+            @Size(max = 120, message = "记忆键长度不能超过 120 个字符")
+            String memoryKey,
+            @NotBlank(message = "记忆内容不能为空")
+            @Size(max = 4000, message = "记忆内容长度不能超过 4000 个字符")
+            String content,
+            @Size(max = 32, message = "来源类型长度不能超过 32 个字符")
+            String sourceType,
+            @Size(max = 120, message = "来源引用长度不能超过 120 个字符")
+            String sourceRef,
+            Double confidence,
+            Instant expiresAt
+    ) {}
+
+    public record LayeredMemoryView(
+            Long id,
+            Long userId,
+            String memoryLayer,
+            String scopeRef,
+            String memoryKey,
+            String content,
+            String sourceType,
+            String sourceRef,
+            double confidence,
+            Instant expiresAt,
+            boolean active,
+            Instant createdAt,
+            Instant updatedAt
     ) {}
 }

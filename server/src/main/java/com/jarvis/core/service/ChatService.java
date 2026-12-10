@@ -8,14 +8,19 @@ import com.jarvis.core.dto.ApiDtos.AiTokenUsage;
 import com.jarvis.core.dto.ApiDtos.AiToolCall;
 import com.jarvis.core.dto.ApiDtos.ChatSendRequest;
 import com.jarvis.core.dto.ApiDtos.ChatSendResponse;
+import com.jarvis.core.dto.ApiDtos.KnowledgeCitationView;
+import com.jarvis.core.entity.AgentTaskEntity;
 import com.jarvis.core.entity.ChatMessage;
 import com.jarvis.core.entity.Conversation;
+import com.jarvis.core.entity.KnowledgeBaseEntity;
 import com.jarvis.core.entity.MemoryItem;
 import com.jarvis.core.entity.PendingAction;
 import com.jarvis.core.entity.TodoItem;
 import com.jarvis.core.exception.AiErrorMessageResolver;
+import com.jarvis.core.repository.AgentTaskRepository;
 import com.jarvis.core.repository.ChatMessageRepository;
 import com.jarvis.core.repository.ConversationRepository;
+import com.jarvis.core.repository.KnowledgeBaseRepository;
 import com.jarvis.core.repository.MemoryItemRepository;
 import com.jarvis.core.repository.PendingActionRepository;
 import com.jarvis.core.repository.TodoItemRepository;
@@ -34,13 +39,18 @@ import java.time.Instant;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
+import java.util.Objects;
+import java.util.Set;
 import java.util.concurrent.CompletableFuture;
 
 @Service
 public class ChatService {
 
     private static final Logger log = LoggerFactory.getLogger(ChatService.class);
+    private static final Set<String> ALLOWED_EXECUTION_MODES = Set.of("FAST", "DAG");
+    private static final int VOICE_MAX_KBS = 5;
 
     private final ConversationRepository conversationRepository;
     private final ChatMessageRepository messageRepository;
@@ -53,6 +63,9 @@ public class ChatService {
     private final ModelManagementService modelManagementService;
     private final ModelRoutingService modelRoutingService;
     private final ToolConfigService toolConfigService;
+    private final KnowledgeBaseRepository knowledgeBaseRepository;
+    private final AgentTaskRepository agentTaskRepository;
+    private final LayeredMemoryService layeredMemoryService;
 
     public ChatService(
             ConversationRepository conversationRepository,
@@ -73,6 +86,9 @@ public class ChatService {
                 auditService,
                 aiClientService,
                 objectMapper,
+                null,
+                null,
+                null,
                 null,
                 null,
                 null
@@ -101,6 +117,9 @@ public class ChatService {
                 objectMapper,
                 modelManagementService,
                 null,
+                null,
+                null,
+                null,
                 null
         );
     }
@@ -128,6 +147,40 @@ public class ChatService {
                 objectMapper,
                 modelManagementService,
                 modelRoutingService,
+                null,
+                null,
+                null,
+                null
+        );
+    }
+
+    public ChatService(
+            ConversationRepository conversationRepository,
+            ChatMessageRepository messageRepository,
+            MemoryItemRepository memoryRepository,
+            TodoItemRepository todoRepository,
+            PendingActionRepository pendingActionRepository,
+            AuditService auditService,
+            AiClientService aiClientService,
+            ObjectMapper objectMapper,
+            ModelManagementService modelManagementService,
+            ModelRoutingService modelRoutingService,
+            ToolConfigService toolConfigService
+    ) {
+        this(
+                conversationRepository,
+                messageRepository,
+                memoryRepository,
+                todoRepository,
+                pendingActionRepository,
+                auditService,
+                aiClientService,
+                objectMapper,
+                modelManagementService,
+                modelRoutingService,
+                toolConfigService,
+                null,
+                null,
                 null
         );
     }
@@ -144,7 +197,10 @@ public class ChatService {
             ObjectMapper objectMapper,
             ModelManagementService modelManagementService,
             ModelRoutingService modelRoutingService,
-            ToolConfigService toolConfigService
+            ToolConfigService toolConfigService,
+            KnowledgeBaseRepository knowledgeBaseRepository,
+            AgentTaskRepository agentTaskRepository,
+            LayeredMemoryService layeredMemoryService
     ) {
         this.conversationRepository = conversationRepository;
         this.messageRepository = messageRepository;
@@ -157,6 +213,9 @@ public class ChatService {
         this.modelManagementService = modelManagementService;
         this.modelRoutingService = modelRoutingService;
         this.toolConfigService = toolConfigService;
+        this.knowledgeBaseRepository = knowledgeBaseRepository;
+        this.agentTaskRepository = agentTaskRepository;
+        this.layeredMemoryService = layeredMemoryService;
     }
 
     public List<Conversation> listConversations(Long userId) {
@@ -188,6 +247,7 @@ public class ChatService {
             List<Map<String, Object>> pendingMaps = finalizeChatTurn(user, prepared.conversation(), aiResp);
             recordUsageSafely(user.userId(), prepared.conversation().getId(), prepared, aiResp, latencyMs, true, null);
 
+            List<KnowledgeCitationView> citations = aiResp.citations() != null ? aiResp.citations() : List.of();
             return new ChatSendResponse(
                     prepared.conversation().getId(),
                     prepared.conversation().getTitle(),
@@ -195,7 +255,9 @@ public class ChatService {
                     aiResp.provider(),
                     aiResp.model(),
                     aiResp.tool_calls() != null ? aiResp.tool_calls() : List.of(),
-                    pendingMaps
+                    pendingMaps,
+                    citations,
+                    aiResp.agent_task()
             );
         } catch (Exception ex) {
             int latencyMs = elapsedMs(startNanos);
@@ -246,6 +308,10 @@ public class ChatService {
                 donePayload.put("model", aiResp.model());
                 donePayload.put("toolCalls", aiResp.tool_calls() != null ? aiResp.tool_calls() : List.of());
                 donePayload.put("pendingActions", pendingMaps);
+                donePayload.put("citations", aiResp.citations() != null ? aiResp.citations() : List.of());
+                if (aiResp.agent_task() != null) {
+                    donePayload.put("agentTask", aiResp.agent_task());
+                }
 
                 emitter.send(SseEmitter.event().name("done").data(objectMapper.writeValueAsString(donePayload)));
                 emitter.complete();
@@ -281,6 +347,15 @@ public class ChatService {
     }
 
     protected PreparedChat prepareChatTurn(UserPrincipal user, ChatSendRequest req) {
+        ScopedKbs scopedKbs = resolveAndValidateChatKbs(user.userId(), req.kbIds());
+        String executionMode = null;
+        if (req.executionMode() != null && !req.executionMode().isBlank()) {
+            executionMode = req.executionMode().trim().toUpperCase(Locale.ROOT);
+            if (!ALLOWED_EXECUTION_MODES.contains(executionMode)) {
+                throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "不支持的执行模式，仅支持 FAST 或 DAG");
+            }
+        }
+
         Conversation conv;
         if (req.conversationId() != null) {
             conv = conversationRepository.findByIdAndUserId(req.conversationId(), user.userId())
@@ -392,6 +467,19 @@ public class ChatService {
         if (toolConfigService != null) {
             payload.put("tool_configs", toolConfigService.buildRuntimeToolConfigs());
         }
+        payload.put("allowed_kb_ids", scopedKbs.kbIds());
+        payload.put("kb_names", scopedKbs.kbNames());
+        if (executionMode != null) {
+            payload.put("execution_mode", executionMode);
+        }
+        payload.put("entry_channel", "WEB_CHAT");
+        payload.put("project_tasks_summary", buildProjectTasksSummary(user.userId()));
+        payload.put(
+                "layered_memories",
+                layeredMemoryService != null
+                        ? layeredMemoryService.loadPromptLayeredMemories(user.userId(), conv.getId(), null)
+                        : Map.of()
+        );
 
         return new PreparedChat(conv, payload, effectiveSceneKey, routeReason);
     }
@@ -465,6 +553,22 @@ public class ChatService {
             }
         }
 
+        if (aiResp.agent_task() != null && !aiResp.agent_task().isEmpty()) {
+            Object taskIdObj = aiResp.agent_task().get("id") != null
+                    ? aiResp.agent_task().get("id")
+                    : aiResp.agent_task().get("task_id");
+            Object statusObj = aiResp.agent_task().get("status");
+            auditService.record(
+                    user.userId(),
+                    user.username(),
+                    "AGENT_CHAT_TASK_ASSOCIATED",
+                    "LOW",
+                    "conversationId=" + conv.getId()
+                            + (taskIdObj != null ? ", taskId=" + taskIdObj : "")
+                            + (statusObj != null ? ", status=" + statusObj : "")
+            );
+        }
+
         return savedPending;
     }
 
@@ -528,6 +632,7 @@ public class ChatService {
 
         Map<String, Object> routeParams = new LinkedHashMap<>();
         routeParams.put("scene_key", "voice");
+        routeParams.put("entry_channel", "VOICE_WS");
         if (modelRoutingService != null) {
             ResolvedRoute route = modelRoutingService.resolveSceneRoute(
                     user.userId(),
@@ -564,6 +669,20 @@ public class ChatService {
                 routeParams.put("model", providerConfig.get("model_name"));
             });
         }
+
+        if (toolConfigService != null) {
+            routeParams.put("tool_configs", toolConfigService.buildRuntimeToolConfigs());
+        }
+        routeParams.put(
+                "layered_memories",
+                layeredMemoryService != null
+                        ? layeredMemoryService.loadPromptLayeredMemories(user.userId(), requestedConversationId, null)
+                        : Map.of()
+        );
+        routeParams.put("project_tasks_summary", buildProjectTasksSummary(user.userId()));
+        ScopedKbs voiceKbs = loadTopVoiceKbs(user.userId());
+        routeParams.put("allowed_kb_ids", voiceKbs.kbIds());
+        routeParams.put("kb_names", voiceKbs.kbNames());
 
         return new PreparedVoiceContext(requestedConversationId, aiMessages, memories, todos, routeParams);
     }
@@ -823,6 +942,74 @@ public class ChatService {
         }
         return msg;
     }
+
+    private ScopedKbs resolveAndValidateChatKbs(Long userId, List<Long> kbIds) {
+        if (kbIds == null || kbIds.isEmpty()) {
+            return new ScopedKbs(List.of(), Map.of());
+        }
+        List<Long> uniqueIds = kbIds.stream().filter(Objects::nonNull).distinct().toList();
+        if (uniqueIds.isEmpty()) {
+            return new ScopedKbs(List.of(), Map.of());
+        }
+        if (knowledgeBaseRepository == null) {
+            throw new ResponseStatusException(HttpStatus.INTERNAL_SERVER_ERROR, "知识库服务未就绪");
+        }
+        Map<String, String> names = new LinkedHashMap<>();
+        for (Long kbId : uniqueIds) {
+            KnowledgeBaseEntity kb = knowledgeBaseRepository.findById(kbId)
+                    .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "知识库不存在"));
+            if (!Objects.equals(kb.getOwnerUserId(), userId)) {
+                throw new ResponseStatusException(HttpStatus.FORBIDDEN, "无权访问其他用户的知识库");
+            }
+            names.put(String.valueOf(kb.getId()), kb.getName());
+        }
+        return new ScopedKbs(uniqueIds, names);
+    }
+
+    private ScopedKbs loadTopVoiceKbs(Long userId) {
+        if (knowledgeBaseRepository == null || userId == null) {
+            return new ScopedKbs(List.of(), Map.of());
+        }
+        List<KnowledgeBaseEntity> ownedKbs = knowledgeBaseRepository.findByOwnerUserIdOrderByUpdatedAtDescIdDesc(userId)
+                .stream()
+                .limit(VOICE_MAX_KBS)
+                .toList();
+        if (ownedKbs.isEmpty()) {
+            return new ScopedKbs(List.of(), Map.of());
+        }
+        List<Long> ids = new ArrayList<>(ownedKbs.size());
+        Map<String, String> names = new LinkedHashMap<>();
+        for (KnowledgeBaseEntity kb : ownedKbs) {
+            ids.add(kb.getId());
+            names.put(String.valueOf(kb.getId()), kb.getName());
+        }
+        return new ScopedKbs(ids, names);
+    }
+
+    private List<Map<String, Object>> buildProjectTasksSummary(Long userId) {
+        if (agentTaskRepository == null || userId == null) {
+            return List.of();
+        }
+        return agentTaskRepository.findByUserIdOrderByCreatedAtDescIdDesc(userId).stream()
+                .limit(10)
+                .map(t -> {
+                    Map<String, Object> item = new LinkedHashMap<>();
+                    item.put("id", t.getId());
+                    item.put("goal", t.getGoal());
+                    item.put("intent_type", t.getIntentType());
+                    item.put("execution_mode", t.getExecutionMode());
+                    item.put("status", t.getStatus());
+                    if (t.getFinalSummary() != null) {
+                        String summary = t.getFinalSummary();
+                        item.put("final_summary", summary.length() > 240 ? summary.substring(0, 240) : summary);
+                    }
+                    item.put("updated_at", t.getUpdatedAt() != null ? t.getUpdatedAt().toString() : null);
+                    return item;
+                })
+                .toList();
+    }
+
+    private record ScopedKbs(List<Long> kbIds, Map<String, String> kbNames) {}
 
     public record PreparedVoiceContext(
             Long conversationId,

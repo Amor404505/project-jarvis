@@ -213,6 +213,13 @@ public class AiClientService {
         return postInternalJson("/v1/agent/plan", payload, Duration.ofSeconds(60), "Agent 任务规划");
     }
 
+    /**
+     * 调用 ai-service 多 Agent DAG 执行接口。
+     */
+    public Map<String, Object> agentRunDag(Map<String, Object> payload) {
+        return postInternalJson("/v1/agent/run-dag", payload, Duration.ofSeconds(180), "Agent DAG 执行");
+    }
+
     private Map<String, Object> postRagJson(String path, Map<String, Object> payload, Duration timeout) {
         return postInternalJson(path, payload, timeout, "文档/RAG");
     }

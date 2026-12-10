@@ -52,7 +52,7 @@
 | T-019 | M2.5 多模型 | **批次 E：可解释智能路由、有限降级与 Token 使用统计**：按场景/能力/优先级选择模型、最多 1 次受限降级、`model_usage_logs` 落库与查询 API | `@backend` + `@ai` + `@verifier` | `T-018` | `server/`、`ai-service/` | **已验收通过并提交**（`d8fcc06`） | **GO（复审 4/4 PASS / 0 FAIL）** |
 | T-020 | M2.5 知识库 | **批次 F：知识库、文档解析与 RAG 混合检索**：PDF/DOCX/TXT/MD 安全解析、路径穿越防护、用户+KB 隔离、Qdrant+BM25 混合检索、来源引用与防 Prompt 注入护栏 | `@backend` + `@ai` + `@verifier` | `T-017` | `server/`、`ai-service/` | **已验收通过并提交**（`229d3cb`） | **GO（8/8 PASS / 0 FAIL）** |
 | T-021 | M2.5 Agent核心 | **批次 A+C：Agent 核心引擎、意图分流、DAG 规划与统一工具安全**：`FAST`/`COMPLEX_DAG` 分流、DAG 依赖/冲突/审批识别、暂停/恢复/取消/重试、工具注册表与循环/步数保护 | `@backend` + `@ai` + `@verifier` | `T-018, T-019, T-020` | `server/`、`ai-service/` | **已完成并验收通过（准备本地提交）** | **GO（复审全 PASS）** |
-| T-022 | M2.5 多Agent | **批次 B：多 Agent 运行时动态调度、分层记忆与引擎整合**：`Planner/Researcher/Executor/Verifier/Coordinator` 运行时协作、四层记忆隔离与过期冲突更新、文字+语音入口统一 | `@backend` + `@ai` + `@verifier` | `T-021` | `server/`、`ai-service/` | **待启动（下一任务）** | — |
+| T-022 | M2.5 多Agent | **批次 B：多 Agent 运行时动态调度、分层记忆与引擎整合**：`Planner/Researcher/Executor/Verifier/Coordinator` 运行时协作、四层记忆隔离与过期冲突更新、文字+语音入口统一、6+1 项跨端契约修复与真实联调 | `@backend` + `@ai` + `@verifier` | `T-021` | `server/`、`ai-service/`、`docs/contracts/` | **已完成并验收通过（待批准提交）** | **GO（独立复测 60/60+38/38+联调全 PASS）** |
 | T-023 | M2.5 前端 | **批次 G：Web 统一工作流、多模型与知识库管理界面**：模型管理与测活页、知识库管理与检索调试页、统一对话页 DAG 进展/审批与引用角标及 `browser` 实测 | `@frontend` + `browser` + `@verifier` | `T-018, T-019, T-020, T-022` | `web/` | **待启动** | — |
 | T-024 | M2.5 整体验收 | **批次 H：全链路集成回归、安全测试与总验收**：M1 SSE + M2 语音 WS + 多模型 + RAG + 多 Agent 联合实测、`docs/learning/` 沉淀与独立 Verifier 总验收 | Coordinator + `@verifier` | `T-023` | 测试、`docs/learning/`、`docs/TEAM_TASKS.md` | **待启动** | — |
 

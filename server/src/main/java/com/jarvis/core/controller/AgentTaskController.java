@@ -1,6 +1,7 @@
 package com.jarvis.core.controller;
 
 import com.jarvis.core.dto.ApiDtos.AgentTaskCreateRequest;
+import com.jarvis.core.dto.ApiDtos.AgentTaskExecuteRequest;
 import com.jarvis.core.dto.ApiDtos.AgentTaskView;
 import com.jarvis.core.security.UserPrincipal;
 import com.jarvis.core.service.AgentTaskService;
@@ -72,5 +73,15 @@ public class AgentTaskController {
             @PathVariable String stepKey
     ) {
         return agentTaskService.retryStep(user, id, stepKey);
+    }
+
+    @PostMapping("/{id}/execute")
+    public AgentTaskView executeTask(
+            @AuthenticationPrincipal UserPrincipal user,
+            @PathVariable Long id,
+            @RequestBody(required = false) AgentTaskExecuteRequest req
+    ) {
+        List<Long> kbIds = req != null ? req.kbIds() : null;
+        return agentTaskService.executeTask(user, id, kbIds);
     }
 }

@@ -7,17 +7,20 @@ from typing import Any
 from fastapi import FastAPI, Header, HTTPException, WebSocket, WebSocketDisconnect
 from fastapi.responses import StreamingResponse
 
-from app.agent import classify_intent, generate_agent_plan
+from app.agent import classify_intent, generate_agent_plan, run_dag_plan
 from app.config import settings
 from app.models.schemas import (
     AgentIntentRequest,
     AgentIntentResponse,
     AgentPlanRequest,
     AgentPlanResponse,
+    AgentRunDagRequest,
+    AgentRunDagResponse,
     ChatMessage,
     ChatRequest,
     ChatResponse,
     HealthResponse,
+    LayeredMemoryItem,
     ModelTestRequest,
     ModelTestResponse,
     ProviderInfo,
@@ -232,6 +235,20 @@ async def agent_plan(
         raise HTTPException(status_code=502, detail=f"Agent 规划生成失败：{exc}") from exc
 
 
+@app.post("/v1/agent/run-dag", response_model=AgentRunDagResponse)
+async def agent_run_dag(
+    req: AgentRunDagRequest,
+    x_internal_token: str | None = Header(default=None),
+) -> AgentRunDagResponse:
+    _verify_internal_token(x_internal_token)
+    try:
+        return await run_dag_plan(req)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    except Exception as exc:
+        raise HTTPException(status_code=502, detail=f"Agent DAG 执行失败：{exc}") from exc
+
+
 MAX_SEEN_TURN_IDS = 1000
 
 
@@ -294,6 +311,54 @@ def _build_voice_chat_request(turn_params: dict[str, Any], transcript: str) -> C
     raw_route_reason = turn_params.get("route_reason")
     route_reason = str(raw_route_reason).strip() or None if raw_route_reason is not None else None
 
+    raw_layered = turn_params.get("layered_memories")
+    layered_memories: dict[str, list[LayeredMemoryItem | str]] = {}
+    if isinstance(raw_layered, dict):
+        for k, v in raw_layered.items():
+            if isinstance(v, list):
+                parsed_items: list[LayeredMemoryItem | str] = []
+                for item in v:
+                    if isinstance(item, LayeredMemoryItem):
+                        parsed_items.append(item)
+                    elif isinstance(item, dict):
+                        parsed_items.append(LayeredMemoryItem.model_validate(item))
+                    elif isinstance(item, str):
+                        cleaned = item.strip()
+                        if cleaned:
+                            parsed_items.append(cleaned)
+                    elif item is not None:
+                        raise ValueError("layered_memories 元素必须为 LayeredMemoryItem 或字符串")
+                layered_memories[str(k)] = parsed_items
+
+    raw_kb_ids = turn_params.get("allowed_kb_ids") or []
+    allowed_kb_ids: list[int] = []
+    if isinstance(raw_kb_ids, list):
+        for kid in raw_kb_ids:
+            if kid is not None and not isinstance(kid, bool):
+                try:
+                    allowed_kb_ids.append(int(kid))
+                except (TypeError, ValueError):
+                    pass
+
+    raw_kb_names = turn_params.get("kb_names")
+    kb_names = (
+        {str(k): str(v) for k, v in raw_kb_names.items() if v is not None}
+        if isinstance(raw_kb_names, dict)
+        else {}
+    )
+
+    tool_configs = [
+        dict(c) for c in (turn_params.get("tool_configs") or []) if isinstance(c, dict)
+    ]
+    project_tasks_summary = [
+        dict(t) for t in (turn_params.get("project_tasks_summary") or []) if isinstance(t, dict)
+    ]
+    raw_exec_mode = turn_params.get("execution_mode")
+    execution_mode = (
+        str(raw_exec_mode).strip() or None if raw_exec_mode is not None else None
+    )
+    entry_channel = str(turn_params.get("entry_channel") or "VOICE_WS").strip() or "VOICE_WS"
+
     return ChatRequest(
         user_id=user_id,
         username=username,
@@ -301,6 +366,7 @@ def _build_voice_chat_request(turn_params: dict[str, Any], transcript: str) -> C
         conversation_id=conversation_id,
         messages=chat_messages,
         memories=memories,
+        layered_memories=layered_memories,
         todos=todos,
         provider=provider,
         model=model,
@@ -310,6 +376,12 @@ def _build_voice_chat_request(turn_params: dict[str, Any], transcript: str) -> C
         require_tools=require_tools,
         max_retries=max_retries,
         route_reason=route_reason,
+        allowed_kb_ids=allowed_kb_ids,
+        kb_names=kb_names,
+        tool_configs=tool_configs,
+        project_tasks_summary=project_tasks_summary,
+        execution_mode=execution_mode,
+        entry_channel=entry_channel,
     )
 
 
@@ -729,6 +801,13 @@ async def voice_ws(websocket: WebSocket) -> None:
                         "require_tools": payload.get("require_tools"),
                         "provider_config": payload.get("provider_config"),
                         "fallback_provider_config": payload.get("fallback_provider_config"),
+                        "layered_memories": payload.get("layered_memories"),
+                        "allowed_kb_ids": payload.get("allowed_kb_ids"),
+                        "kb_names": payload.get("kb_names"),
+                        "tool_configs": payload.get("tool_configs"),
+                        "project_tasks_summary": payload.get("project_tasks_summary"),
+                        "execution_mode": payload.get("execution_mode"),
+                        "entry_channel": payload.get("entry_channel") or "VOICE_WS",
                     }
                 continue
 

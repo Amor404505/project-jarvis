@@ -6,16 +6,20 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import com.jarvis.core.dto.ApiDtos.AgentTaskCreateRequest;
 import com.jarvis.core.dto.ApiDtos.AgentTaskStepView;
 import com.jarvis.core.dto.ApiDtos.AgentTaskView;
+import com.jarvis.core.dto.ApiDtos.LayeredMemoryUpsertRequest;
 import com.jarvis.core.entity.AgentTaskEntity;
 import com.jarvis.core.entity.AgentTaskStepEntity;
 import com.jarvis.core.entity.Conversation;
 import com.jarvis.core.entity.KnowledgeBaseEntity;
 import com.jarvis.core.entity.PendingAction;
+import com.jarvis.core.entity.TodoItem;
+import com.jarvis.core.exception.AiErrorMessageResolver;
 import com.jarvis.core.repository.AgentTaskRepository;
 import com.jarvis.core.repository.AgentTaskStepRepository;
 import com.jarvis.core.repository.ConversationRepository;
 import com.jarvis.core.repository.KnowledgeBaseRepository;
 import com.jarvis.core.repository.PendingActionRepository;
+import com.jarvis.core.repository.TodoItemRepository;
 import com.jarvis.core.security.UserPrincipal;
 import com.jarvis.core.service.ModelRoutingService.ResolvedRoute;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -27,16 +31,30 @@ import org.springframework.web.server.ResponseStatusException;
 
 import java.time.Instant;
 import java.util.*;
+import java.util.regex.Pattern;
 
 @Service
 public class AgentTaskService {
 
     private static final Set<String> ALLOWED_ENTRY_CHANNELS = Set.of("WEB_CHAT", "VOICE_WS", "API");
+    private static final Set<String> SENSITIVE_SECRET_KEYS = Set.of(
+            "api_key", "apikey", "api_secret", "secret", "secret_key", "client_secret",
+            "password", "passwd", "token", "access_token", "refresh_token",
+            "internal_token", "authorization", "private_key"
+    );
+    private static final Pattern BEARER_SECRET_PATTERN = Pattern.compile("(?i)Bearer\\s+[A-Za-z0-9._\\-+/=]{8,}");
+    private static final Pattern SK_SECRET_PATTERN = Pattern.compile("sk-[A-Za-z0-9_\\-]{8,}");
+    private static final Set<String> TRANSIENT_RESUME_PAYLOAD_KEYS = Set.of(
+            "skipped_on_resume", "resumed_from_checkpoint"
+    );
     private static final Set<String> ALLOWED_EXECUTION_MODES = Set.of("FAST", "DAG");
     private static final Set<String> ALLOWED_AGENT_ROLES = Set.of("PLANNER", "RESEARCHER", "EXECUTOR", "VERIFIER", "COORDINATOR");
     private static final Set<String> PAUSABLE_TASK_STATUSES = Set.of("PLANNING", "RUNNING", "WAITING_APPROVAL");
     private static final Set<String> TERMINAL_TASK_STATUSES = Set.of("COMPLETED", "FAILED", "CANCELLED");
     private static final Set<String> TERMINAL_STEP_STATUSES = Set.of("COMPLETED", "FAILED", "SKIPPED", "CANCELLED");
+    private static final Set<String> ALLOWED_STEP_STATUSES = Set.of(
+            "PENDING", "READY", "RUNNING", "WAITING_APPROVAL", "COMPLETED", "FAILED", "SKIPPED", "CANCELLED"
+    );
 
     private final AgentTaskRepository agentTaskRepository;
     private final AgentTaskStepRepository agentTaskStepRepository;
@@ -49,8 +67,9 @@ public class AgentTaskService {
     private final AuditService auditService;
     private final ObjectMapper objectMapper;
     private final TransactionTemplate transactionTemplate;
+    private final TodoItemRepository todoItemRepository;
+    private final LayeredMemoryService layeredMemoryService;
 
-    @Autowired
     public AgentTaskService(
             AgentTaskRepository agentTaskRepository,
             AgentTaskStepRepository agentTaskStepRepository,
@@ -64,6 +83,39 @@ public class AgentTaskService {
             ObjectMapper objectMapper,
             TransactionTemplate transactionTemplate
     ) {
+        this(
+                agentTaskRepository,
+                agentTaskStepRepository,
+                knowledgeBaseRepository,
+                conversationRepository,
+                pendingActionRepository,
+                toolConfigService,
+                modelRoutingService,
+                aiClientService,
+                auditService,
+                objectMapper,
+                transactionTemplate,
+                null,
+                null
+        );
+    }
+
+    @Autowired
+    public AgentTaskService(
+            AgentTaskRepository agentTaskRepository,
+            AgentTaskStepRepository agentTaskStepRepository,
+            KnowledgeBaseRepository knowledgeBaseRepository,
+            ConversationRepository conversationRepository,
+            PendingActionRepository pendingActionRepository,
+            ToolConfigService toolConfigService,
+            ModelRoutingService modelRoutingService,
+            AiClientService aiClientService,
+            AuditService auditService,
+            ObjectMapper objectMapper,
+            TransactionTemplate transactionTemplate,
+            TodoItemRepository todoItemRepository,
+            LayeredMemoryService layeredMemoryService
+    ) {
         this.agentTaskRepository = agentTaskRepository;
         this.agentTaskStepRepository = agentTaskStepRepository;
         this.knowledgeBaseRepository = knowledgeBaseRepository;
@@ -75,6 +127,8 @@ public class AgentTaskService {
         this.auditService = auditService;
         this.objectMapper = objectMapper;
         this.transactionTemplate = transactionTemplate;
+        this.todoItemRepository = todoItemRepository;
+        this.layeredMemoryService = layeredMemoryService;
     }
 
     public AgentTaskView createTask(UserPrincipal user, AgentTaskCreateRequest req) {
@@ -507,6 +561,488 @@ public class AgentTaskService {
                         + (step.isRequiresApproval() ? " [重新发起审批]" : "")
         );
         return toTaskView(task, steps);
+    }
+
+    public AgentTaskView executeTask(UserPrincipal user, Long taskId, List<Long> kbIds) {
+        List<Long> validatedKbIds = validateOwnedKbIds(user.userId(), kbIds);
+        Map<String, String> kbNames = resolveKbNames(validatedKbIds);
+
+        ExecutePrep prep = transactionTemplate.execute(status -> prepareExecution(user, taskId, validatedKbIds, kbNames));
+        if (prep == null) {
+            throw new ResponseStatusException(HttpStatus.INTERNAL_SERVER_ERROR, "初始化任务执行上下文失败");
+        }
+        if (prep.immediateView() != null) {
+            return prep.immediateView();
+        }
+
+        long startNanos = System.nanoTime();
+        Map<String, Object> runResp;
+        try {
+            runResp = aiClientService.agentRunDag(prep.payload());
+        } catch (Exception ex) {
+            int latencyMs = elapsedMs(startNanos);
+            recordTaskExecutionErrorUsage(user.userId(), prep.conversationId(), taskId, prep.payload(), latencyMs, ex);
+            throw ex;
+        }
+        int measuredLatencyMs = elapsedMs(startNanos);
+        Map<String, Object> safeResp = runResp != null ? runResp : Map.of();
+
+        return transactionTemplate.execute(status ->
+                finalizeExecution(user, taskId, safeResp, prep.payload(), measuredLatencyMs)
+        );
+    }
+
+    private ExecutePrep prepareExecution(
+            UserPrincipal user,
+            Long taskId,
+            List<Long> validatedKbIds,
+            Map<String, String> kbNames
+    ) {
+        AgentTaskEntity task = loadOwnedTaskOrThrow(user.userId(), taskId);
+        String taskStatus = task.getStatus();
+        if ("CANCELLED".equals(taskStatus)) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "任务已取消，禁止执行");
+        }
+        if ("PAUSED".equals(taskStatus)) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "任务已暂停，请先恢复后再执行");
+        }
+
+        List<AgentTaskStepEntity> steps = agentTaskStepRepository.findByTaskIdOrderByPriorityAscIdAsc(task.getId());
+        if ("COMPLETED".equals(taskStatus)) {
+            return new ExecutePrep(toTaskView(task, steps), task.getConversationId(), null);
+        }
+
+        Instant now = Instant.now();
+        boolean stepsDirty = false;
+        Map<String, Boolean> stepApprovedMap = new LinkedHashMap<>();
+
+        for (AgentTaskStepEntity step : steps) {
+            boolean approved = false;
+            if (step.getPendingActionId() != null) {
+                PendingAction action = pendingActionRepository.findById(step.getPendingActionId()).orElse(null);
+                if (action != null) {
+                    if ("APPROVED".equals(action.getStatus())) {
+                        approved = true;
+                        if ("WAITING_APPROVAL".equals(step.getStatus())) {
+                            step.setStatus("READY");
+                            step.setErrorMessage(null);
+                            step.setUpdatedAt(now);
+                            stepsDirty = true;
+                        }
+                    } else if ("REJECTED".equals(action.getStatus()) || "CANCELLED".equals(action.getStatus())) {
+                        if ("WAITING_APPROVAL".equals(step.getStatus())) {
+                            step.setStatus("FAILED");
+                            step.setErrorMessage("用户拒绝敏感操作审批");
+                            step.setUpdatedAt(now);
+                            stepsDirty = true;
+                        }
+                    }
+                }
+            }
+            stepApprovedMap.put(step.getStepKey(), approved);
+        }
+
+        if (stepsDirty) {
+            steps = agentTaskStepRepository.saveAll(steps);
+        }
+
+        boolean hasWaitingApproval = steps.stream().anyMatch(s -> "WAITING_APPROVAL".equals(s.getStatus()));
+        boolean hasReady = steps.stream().anyMatch(s -> "READY".equals(s.getStatus()) || "RUNNING".equals(s.getStatus()));
+        boolean hasPending = steps.stream().anyMatch(s -> "PENDING".equals(s.getStatus()));
+        boolean allFinished = !steps.isEmpty() && steps.stream().allMatch(s ->
+                "COMPLETED".equals(s.getStatus()) || "SKIPPED".equals(s.getStatus())
+        );
+
+        if (hasWaitingApproval && !hasReady) {
+            task.setStatus("WAITING_APPROVAL");
+            task.setUpdatedAt(now);
+            agentTaskRepository.save(task);
+            throw new ResponseStatusException(
+                    HttpStatus.BAD_REQUEST,
+                    "任务存在待人工审批的步骤，请先完成审批后再继续执行"
+            );
+        }
+
+        if (!hasReady && !hasPending) {
+            if (allFinished) {
+                task.setStatus("COMPLETED");
+                if (task.getCompletedAt() == null) {
+                    task.setCompletedAt(now);
+                }
+                task.setUpdatedAt(now);
+                AgentTaskEntity saved = agentTaskRepository.save(task);
+                if (layeredMemoryService != null) {
+                    layeredMemoryService.archiveTaskWorkingMemories(user.userId(), saved.getId());
+                }
+                return new ExecutePrep(toTaskView(saved, steps), saved.getConversationId(), null);
+            }
+            throw new ResponseStatusException(
+                    HttpStatus.BAD_REQUEST,
+                    "当前任务没有可执行的步骤，请先重试失败步骤或检查任务状态"
+            );
+        }
+
+        task.setStatus("RUNNING");
+        task.setErrorMessage(null);
+        task.setCompletedAt(null);
+        task.setUpdatedAt(now);
+        AgentTaskEntity savedTask = agentTaskRepository.save(task);
+
+        Map<String, Object> payload = buildRunDagPayload(
+                user,
+                savedTask,
+                steps,
+                stepApprovedMap,
+                validatedKbIds,
+                kbNames
+        );
+        return new ExecutePrep(null, savedTask.getConversationId(), payload);
+    }
+
+    private Map<String, Object> buildRunDagPayload(
+            UserPrincipal user,
+            AgentTaskEntity task,
+            List<AgentTaskStepEntity> steps,
+            Map<String, Boolean> stepApprovedMap,
+            List<Long> validatedKbIds,
+            Map<String, String> kbNames
+    ) {
+        Map<String, Object> payload = new LinkedHashMap<>();
+        payload.put("task_id", task.getId());
+        payload.put("user_id", user.userId());
+        payload.put("username", user.username());
+        payload.put("user_role", user.role());
+        payload.put("goal", task.getGoal());
+        payload.put("intent_type", task.getIntentType());
+        payload.put("execution_mode", task.getExecutionMode());
+        payload.put("entry_channel", task.getEntryChannel());
+        payload.put("max_steps", task.getMaxSteps());
+        payload.put("timeout_seconds", task.getTimeoutSeconds());
+        if (task.getConversationId() != null) {
+            payload.put("conversation_id", task.getConversationId());
+        }
+        if (task.getTurnId() != null && !task.getTurnId().isBlank()) {
+            payload.put("turn_id", task.getTurnId());
+        }
+        payload.put("allowed_kb_ids", validatedKbIds);
+        payload.put("kb_names", kbNames);
+        payload.put("tool_configs", toolConfigService.buildRuntimeToolConfigs());
+        payload.put(
+                "layered_memories",
+                layeredMemoryService != null
+                        ? layeredMemoryService.loadPromptLayeredMemories(user.userId(), task.getConversationId(), task.getId())
+                        : Map.of()
+        );
+        payload.put("todos", buildUserTodos(user.userId()));
+        payload.put("project_tasks_summary", buildProjectTasksSummary(user.userId()));
+
+        if (modelRoutingService != null) {
+            ResolvedRoute defaultRoute = modelRoutingService.resolveSceneRoute(user.userId(), null, null, "planning");
+            payload.put("scene_key", defaultRoute.sceneKey());
+            if (defaultRoute.routeReason() != null && !defaultRoute.routeReason().isBlank()) {
+                payload.put("route_reason", defaultRoute.routeReason());
+            }
+            if (defaultRoute.providerConfig() != null) {
+                payload.put("provider_config", defaultRoute.providerConfig());
+            }
+            if (defaultRoute.fallbackProviderConfig() != null) {
+                payload.put("fallback_provider_config", defaultRoute.fallbackProviderConfig());
+            }
+        }
+
+        List<Map<String, Object>> stepPayloads = new ArrayList<>(steps.size());
+        Map<String, Map<String, Object>> roleModelConfigs = new LinkedHashMap<>();
+
+        for (AgentTaskStepEntity step : steps) {
+            Map<String, Object> stepMap = new LinkedHashMap<>();
+            stepMap.put("step_key", step.getStepKey());
+            stepMap.put("title", step.getTitle());
+            stepMap.put("agent_role", step.getAgentRole());
+            stepMap.put("priority", step.getPriority());
+            stepMap.put("depends_on", parseDependsOnJson(step.getDependsOnJson()));
+            if (step.getConflictKey() != null) {
+                stepMap.put("conflict_key", step.getConflictKey());
+            }
+            String policyKey = resolveStepPolicyKey(step);
+            stepMap.put("model_policy_key", policyKey);
+            stepMap.put("requires_approval", step.isRequiresApproval());
+            stepMap.put("approved", Boolean.TRUE.equals(stepApprovedMap.get(step.getStepKey())));
+            stepMap.put("status", step.getStatus());
+            stepMap.put("attempt_count", step.getAttemptCount());
+            stepMap.put("max_attempts", step.getMaxAttempts());
+            stepMap.put("timeout_seconds", step.getTimeoutSeconds());
+            stepMap.put("input_payload", parseJsonObjectMap(step.getInputJson()));
+            if (step.getOutputJson() != null && !step.getOutputJson().isBlank()) {
+                stepMap.put("output_json", step.getOutputJson());
+                populateStepCheckpointOutputs(step.getOutputJson(), stepMap);
+            }
+            if (step.getErrorMessage() != null && !step.getErrorMessage().isBlank()) {
+                stepMap.put("error_message", step.getErrorMessage());
+            }
+
+            if (modelRoutingService != null) {
+                ResolvedRoute stepRoute = modelRoutingService.resolveSceneRoute(user.userId(), null, null, policyKey);
+                stepMap.put("scene_key", stepRoute.sceneKey());
+                if (stepRoute.routeReason() != null && !stepRoute.routeReason().isBlank()) {
+                    stepMap.put("route_reason", stepRoute.routeReason());
+                }
+                if (stepRoute.maxRetries() != null) {
+                    stepMap.put("max_retries", stepRoute.maxRetries());
+                }
+                if (stepRoute.requireTools()) {
+                    stepMap.put("require_tools", true);
+                }
+                if (stepRoute.providerConfig() != null) {
+                    stepMap.put("provider_config", stepRoute.providerConfig());
+                }
+                if (stepRoute.fallbackProviderConfig() != null) {
+                    stepMap.put("fallback_provider_config", stepRoute.fallbackProviderConfig());
+                }
+
+                roleModelConfigs.computeIfAbsent(step.getAgentRole(), k -> {
+                    Map<String, Object> roleCfg = new LinkedHashMap<>();
+                    roleCfg.put("scene_key", stepRoute.sceneKey());
+                    if (stepRoute.routeReason() != null && !stepRoute.routeReason().isBlank()) {
+                        roleCfg.put("route_reason", stepRoute.routeReason());
+                    }
+                    if (stepRoute.maxRetries() != null) {
+                        roleCfg.put("max_retries", stepRoute.maxRetries());
+                    }
+                    if (stepRoute.requireTools()) {
+                        roleCfg.put("require_tools", true);
+                    }
+                    if (stepRoute.providerConfig() != null) {
+                        roleCfg.put("provider_config", stepRoute.providerConfig());
+                    }
+                    if (stepRoute.fallbackProviderConfig() != null) {
+                        roleCfg.put("fallback_provider_config", stepRoute.fallbackProviderConfig());
+                    }
+                    return roleCfg;
+                });
+            }
+
+            stepPayloads.add(stepMap);
+        }
+
+        payload.put("steps", stepPayloads);
+        if (!roleModelConfigs.isEmpty()) {
+            payload.put("role_model_configs", roleModelConfigs);
+        }
+        return payload;
+    }
+
+    private AgentTaskView finalizeExecution(
+            UserPrincipal user,
+            Long taskId,
+            Map<String, Object> runResp,
+            Map<String, Object> requestPayload,
+            int measuredLatencyMs
+    ) {
+        AgentTaskEntity task = loadOwnedTaskOrThrow(user.userId(), taskId);
+        List<AgentTaskStepEntity> steps = agentTaskStepRepository.findByTaskIdOrderByPriorityAscIdAsc(task.getId());
+        Map<String, AgentTaskStepEntity> stepByKey = new LinkedHashMap<>();
+        for (AgentTaskStepEntity step : steps) {
+            stepByKey.put(step.getStepKey(), step);
+        }
+
+        Instant now = Instant.now();
+        List<Map<?, ?>> rawStepResults = extractMapList(runResp.get("step_results"), runResp.get("steps"));
+        Set<String> executedStepKeys = new LinkedHashSet<>();
+
+        for (Map<?, ?> item : rawStepResults) {
+            String stepKey = readString(item.get("step_key"), item.get("stepKey"));
+            if (stepKey == null) {
+                continue;
+            }
+            AgentTaskStepEntity step = stepByKey.get(stepKey);
+            if (step == null) {
+                continue;
+            }
+            boolean resumedFromCheckpoint = isResumedCheckpointStep(item);
+            if (!resumedFromCheckpoint) {
+                executedStepKeys.add(stepKey);
+            }
+
+            String rawStatus = readString(item.get("status"), null);
+            if (rawStatus != null) {
+                String normalizedStatus = rawStatus.trim().toUpperCase(Locale.ROOT);
+                if (ALLOWED_STEP_STATUSES.contains(normalizedStatus)) {
+                    step.setStatus(normalizedStatus);
+                }
+            }
+
+            int parsedAttempt = parseInt(item.get("attempt_count"), item.get("attemptCount"), -1);
+            if (parsedAttempt >= 0) {
+                step.setAttemptCount(parsedAttempt);
+            } else if ("COMPLETED".equals(step.getStatus()) || "FAILED".equals(step.getStatus())) {
+                step.setAttemptCount(Math.max(1, step.getAttemptCount()));
+            }
+
+            String assignedProvider = truncateNullable(
+                    readString(
+                            item.get("assigned_provider"),
+                            readString(
+                                    item.get("assigned_provider_code"),
+                                    readString(item.get("assignedProviderCode"), item.get("provider"))
+                            )
+                    ),
+                    32
+            );
+            if (assignedProvider != null && (!resumedFromCheckpoint
+                    || step.getAssignedProviderCode() == null || step.getAssignedProviderCode().isBlank())) {
+                step.setAssignedProviderCode(assignedProvider);
+            }
+
+            String assignedModel = truncateNullable(
+                    readString(
+                            item.get("assigned_model"),
+                            readString(
+                                    item.get("assigned_model_name"),
+                                    readString(item.get("assignedModelName"), item.get("model"))
+                            )
+                    ),
+                    96
+            );
+            if (assignedModel != null && (!resumedFromCheckpoint
+                    || step.getAssignedModelName() == null || step.getAssignedModelName().isBlank())) {
+                step.setAssignedModelName(assignedModel);
+            }
+
+            String outputJson = resolveOutputJson(item);
+            if (outputJson != null && (!resumedFromCheckpoint
+                    || step.getOutputJson() == null || step.getOutputJson().isBlank())) {
+                step.setOutputJson(outputJson);
+            }
+
+            String rawStepErr = readString(item.get("error_message"), item.get("errorMessage"));
+            String stepErr = truncateNullable(scrubPayloadSecrets(rawStepErr, requestPayload), 500);
+            if ("FAILED".equals(step.getStatus())) {
+                step.setErrorMessage(stepErr != null ? stepErr : "步骤执行失败");
+            } else if ("COMPLETED".equals(step.getStatus())) {
+                step.setErrorMessage(null);
+            } else if (stepErr != null) {
+                step.setErrorMessage(stepErr);
+            }
+
+            if (parseBoolean(item.get("requires_approval"), item.get("requiresApproval"), false)) {
+                step.setRequiresApproval(true);
+            }
+            step.setUpdatedAt(now);
+        }
+
+        List<Map<?, ?>> rawConfirmations = extractMapList(
+                runResp.get("pending_confirmations"),
+                runResp.get("pendingConfirmations")
+        );
+        Set<String> handledApprovalStepKeys = new LinkedHashSet<>();
+        for (Map<?, ?> pc : rawConfirmations) {
+            String stepKey = extractConfirmationStepKey(pc);
+            if (stepKey != null && handledApprovalStepKeys.contains(stepKey)) {
+                continue;
+            }
+            AgentTaskStepEntity linkedStep = stepKey != null ? stepByKey.get(stepKey) : null;
+            if (linkedStep != null && linkedStep.getPendingActionId() != null) {
+                PendingAction existing = pendingActionRepository.findById(linkedStep.getPendingActionId()).orElse(null);
+                if (existing != null && "PENDING".equals(existing.getStatus())) {
+                    linkedStep.setStatus("WAITING_APPROVAL");
+                    linkedStep.setUpdatedAt(now);
+                    handledApprovalStepKeys.add(stepKey);
+                    continue;
+                }
+            }
+
+            Long convId = ensureTaskConversationId(user, task);
+            PendingAction savedAction = createPendingActionFromRunResult(user, task, convId, linkedStep, pc);
+            if (linkedStep != null) {
+                linkedStep.setPendingActionId(savedAction.getId());
+                linkedStep.setRequiresApproval(true);
+                linkedStep.setStatus("WAITING_APPROVAL");
+                linkedStep.setUpdatedAt(now);
+                handledApprovalStepKeys.add(linkedStep.getStepKey());
+            } else if (stepKey != null) {
+                handledApprovalStepKeys.add(stepKey);
+            }
+        }
+
+        for (AgentTaskStepEntity step : steps) {
+            if ("WAITING_APPROVAL".equals(step.getStatus())) {
+                boolean needsFreshAction = step.getPendingActionId() == null;
+                if (!needsFreshAction) {
+                    PendingAction existing = pendingActionRepository.findById(step.getPendingActionId()).orElse(null);
+                    needsFreshAction = (existing == null || !"PENDING".equals(existing.getStatus()));
+                }
+                if (needsFreshAction) {
+                    Long convId = ensureTaskConversationId(user, task);
+                    PendingAction action = createPendingActionForStepEntity(user, task, convId, step);
+                    step.setPendingActionId(action.getId());
+                    step.setRequiresApproval(true);
+                    step.setUpdatedAt(now);
+                }
+            }
+        }
+
+        steps = agentTaskStepRepository.saveAll(steps);
+
+        boolean anyWaiting = steps.stream().anyMatch(s -> "WAITING_APPROVAL".equals(s.getStatus()));
+        boolean anyFailed = steps.stream().anyMatch(s -> "FAILED".equals(s.getStatus()));
+        boolean anyPendingOrReady = steps.stream().anyMatch(s ->
+                "READY".equals(s.getStatus()) || "PENDING".equals(s.getStatus()) || "RUNNING".equals(s.getStatus())
+        );
+        boolean allFinished = !steps.isEmpty() && steps.stream().allMatch(s ->
+                "COMPLETED".equals(s.getStatus()) || "SKIPPED".equals(s.getStatus())
+        );
+
+        String respStatus = readString(runResp.get("status"), null);
+        String newTaskStatus;
+        if (anyWaiting) {
+            newTaskStatus = "WAITING_APPROVAL";
+        } else if (allFinished) {
+            newTaskStatus = "COMPLETED";
+        } else if (anyFailed && !anyPendingOrReady) {
+            newTaskStatus = "FAILED";
+        } else if ("COMPLETED".equalsIgnoreCase(respStatus) && !anyFailed) {
+            newTaskStatus = "COMPLETED";
+        } else if ("FAILED".equalsIgnoreCase(respStatus)) {
+            newTaskStatus = "FAILED";
+        } else if ("WAITING_APPROVAL".equalsIgnoreCase(respStatus)) {
+            newTaskStatus = "WAITING_APPROVAL";
+        } else {
+            newTaskStatus = "RUNNING";
+        }
+
+        task.setStatus(newTaskStatus);
+        String respSummary = readString(runResp.get("final_summary"), runResp.get("finalSummary"));
+        if (respSummary != null) {
+            task.setFinalSummary(respSummary);
+        }
+        String respError = scrubPayloadSecrets(readString(runResp.get("error_message"), runResp.get("errorMessage")), requestPayload);
+        if ("FAILED".equals(newTaskStatus)) {
+            String fallbackErr = respError != null ? respError : scrubPayloadSecrets(findFirstFailedStepError(steps), requestPayload);
+            task.setErrorMessage(truncateNullable(fallbackErr != null ? fallbackErr : "任务执行失败", 500));
+            task.setCompletedAt(now);
+        } else if ("COMPLETED".equals(newTaskStatus)) {
+            task.setErrorMessage(null);
+            task.setCompletedAt(now);
+        } else {
+            task.setCompletedAt(null);
+        }
+        task.setUpdatedAt(now);
+        AgentTaskEntity savedTask = agentTaskRepository.save(task);
+
+        recordExecutionUsageLogs(user.userId(), savedTask, steps, rawStepResults, runResp, requestPayload, measuredLatencyMs);
+        persistTaskMemoriesOnExecution(user, savedTask, steps, runResp, executedStepKeys);
+
+        auditService.record(
+                user.userId(),
+                user.username(),
+                "AGENT_TASK_EXECUTE",
+                "LOW",
+                "taskId=" + savedTask.getId()
+                        + ", status=" + savedTask.getStatus()
+                        + ", executedSteps=" + executedStepKeys.size()
+        );
+
+        return toTaskView(savedTask, steps);
     }
 
     private PendingAction createPendingActionForStepEntity(
@@ -1018,6 +1554,638 @@ public class AgentTaskService {
         }
         return value.length() > maxLen ? value.substring(0, maxLen) : value;
     }
+
+    private Map<String, String> resolveKbNames(List<Long> kbIds) {
+        if (kbIds == null || kbIds.isEmpty()) {
+            return Map.of();
+        }
+        Map<String, String> names = new LinkedHashMap<>();
+        for (KnowledgeBaseEntity kb : knowledgeBaseRepository.findAllById(kbIds)) {
+            names.put(String.valueOf(kb.getId()), kb.getName());
+        }
+        return names;
+    }
+
+    private List<Map<String, Object>> buildUserTodos(Long userId) {
+        if (todoItemRepository == null || userId == null) {
+            return List.of();
+        }
+        return todoItemRepository.findByUserIdOrderByCreatedAtDesc(userId).stream()
+                .limit(20)
+                .map(t -> {
+                    Map<String, Object> item = new LinkedHashMap<>();
+                    item.put("title", t.getTitle());
+                    item.put("priority", t.getPriority());
+                    item.put("completed", t.isCompleted());
+                    return item;
+                })
+                .toList();
+    }
+
+    private List<Map<String, Object>> buildProjectTasksSummary(Long userId) {
+        if (userId == null) {
+            return List.of();
+        }
+        return agentTaskRepository.findByUserIdOrderByCreatedAtDescIdDesc(userId).stream()
+                .limit(10)
+                .map(t -> {
+                    Map<String, Object> item = new LinkedHashMap<>();
+                    item.put("id", t.getId());
+                    item.put("goal", t.getGoal());
+                    item.put("intent_type", t.getIntentType());
+                    item.put("execution_mode", t.getExecutionMode());
+                    item.put("status", t.getStatus());
+                    if (t.getFinalSummary() != null) {
+                        item.put("final_summary", truncate(t.getFinalSummary(), 240));
+                    }
+                    item.put("updated_at", t.getUpdatedAt() != null ? t.getUpdatedAt().toString() : null);
+                    return item;
+                })
+                .toList();
+    }
+
+    private static String resolveStepPolicyKey(AgentTaskStepEntity step) {
+        if (step.getModelPolicyKey() != null && !step.getModelPolicyKey().isBlank()) {
+            return step.getModelPolicyKey().trim().toLowerCase(Locale.ROOT);
+        }
+        String role = step.getAgentRole() != null ? step.getAgentRole().trim().toUpperCase(Locale.ROOT) : "EXECUTOR";
+        return switch (role) {
+            case "PLANNER", "COORDINATOR" -> "planning";
+            case "RESEARCHER", "VERIFIER" -> "complex_reasoning";
+            default -> "chat_default";
+        };
+    }
+
+    private static List<Map<?, ?>> extractMapList(Object primary, Object secondary) {
+        Object raw = primary != null ? primary : secondary;
+        if (!(raw instanceof List<?> list) || list.isEmpty()) {
+            return List.of();
+        }
+        List<Map<?, ?>> result = new ArrayList<>(list.size());
+        for (Object item : list) {
+            if (item instanceof Map<?, ?> map) {
+                result.add(map);
+            }
+        }
+        return result;
+    }
+
+    private void populateStepCheckpointOutputs(String outputJson, Map<String, Object> stepMap) {
+        if (outputJson == null || outputJson.isBlank()) {
+            return;
+        }
+        String trimmed = outputJson.trim();
+        try {
+            Map<String, Object> parsed = objectMapper.readValue(trimmed, new TypeReference<>() {});
+            if (parsed != null && !parsed.isEmpty()) {
+                String summary = readString(parsed.get("output_summary"), parsed.get("outputSummary"));
+                if (summary != null) {
+                    stepMap.put("output_summary", summary);
+                }
+                Object payloadObj = parsed.get("output_payload");
+                if (payloadObj == null) {
+                    payloadObj = parsed.get("outputPayload");
+                }
+                if (payloadObj instanceof Map<?, ?> payloadMap) {
+                    stepMap.put("output_payload", payloadMap);
+                } else {
+                    stepMap.put("output_payload", parsed);
+                    if (summary == null) {
+                        String fallbackSummary = readString(parsed.get("summary"), parsed.get("result"));
+                        stepMap.put("output_summary", fallbackSummary != null ? fallbackSummary : truncate(trimmed, 1000));
+                    }
+                }
+                return;
+            }
+        } catch (Exception ignored) {
+            // 非 JSON 对象则按纯文本摘要透传
+        }
+        stepMap.put("output_summary", truncate(trimmed, 1000));
+    }
+
+    private static boolean isResumedCheckpointStep(Map<?, ?> item) {
+        if (item == null) {
+            return false;
+        }
+        Object payloadObj = item.get("output_payload");
+        if (payloadObj == null) {
+            payloadObj = item.get("outputPayload");
+        }
+        if (payloadObj instanceof Map<?, ?> payloadMap) {
+            return parseBoolean(payloadMap.get("resumed_from_checkpoint"), payloadMap.get("skipped_on_resume"), false);
+        }
+        return false;
+    }
+
+    private static String extractConfirmationStepKey(Map<?, ?> pc) {
+        if (pc == null) {
+            return null;
+        }
+        String direct = readString(pc.get("step_key"), pc.get("stepKey"));
+        if (direct != null) {
+            return direct;
+        }
+        Object argsObj = pc.get("arguments");
+        if (argsObj instanceof Map<?, ?> argsMap) {
+            return readString(argsMap.get("step_key"), argsMap.get("stepKey"));
+        }
+        return null;
+    }
+
+    private String resolveOutputJson(Map<?, ?> item) {
+        String direct = readString(item.get("output_json"), item.get("outputJson"));
+        if (direct != null && !direct.isBlank()) {
+            return direct;
+        }
+        String summary = readString(item.get("output_summary"), item.get("outputSummary"));
+        Object payloadObj = item.get("output_payload");
+        if (payloadObj == null) {
+            payloadObj = item.get("outputPayload");
+        }
+        Map<String, Object> cleanPayload = new LinkedHashMap<>();
+        if (payloadObj instanceof Map<?, ?> rawMap) {
+            for (Map.Entry<?, ?> entry : rawMap.entrySet()) {
+                if (entry.getKey() == null) {
+                    continue;
+                }
+                String key = String.valueOf(entry.getKey());
+                if (!TRANSIENT_RESUME_PAYLOAD_KEYS.contains(key)) {
+                    cleanPayload.put(key, entry.getValue());
+                }
+            }
+        }
+        if (summary != null || !cleanPayload.isEmpty()) {
+            Map<String, Object> canonical = new LinkedHashMap<>();
+            if (summary != null) {
+                canonical.put("output_summary", summary);
+            }
+            if (!cleanPayload.isEmpty()) {
+                canonical.put("output_payload", cleanPayload);
+            }
+            return safeToJson(canonical);
+        }
+        Object outputObj = item.get("output");
+        if (outputObj == null) {
+            outputObj = item.get("result");
+        }
+        if (outputObj instanceof String str) {
+            return str.isBlank() ? null : str.trim();
+        }
+        if (outputObj != null) {
+            return safeToJson(outputObj);
+        }
+        return null;
+    }
+
+    private Long ensureTaskConversationId(UserPrincipal user, AgentTaskEntity task) {
+        if (task.getConversationId() != null) {
+            return task.getConversationId();
+        }
+        Conversation conv = new Conversation();
+        conv.setUserId(user.userId());
+        conv.setTitle(truncate("[Agent] " + task.getGoal(), 64));
+        conv = conversationRepository.save(conv);
+        task.setConversationId(conv.getId());
+        return conv.getId();
+    }
+
+    private PendingAction createPendingActionFromRunResult(
+            UserPrincipal user,
+            AgentTaskEntity task,
+            Long conversationId,
+            AgentTaskStepEntity linkedStep,
+            Map<?, ?> pc
+    ) {
+        String rawActionId = readString(pc.get("action_id"), pc.get("actionId"));
+        String actionKey = (rawActionId != null && !rawActionId.isBlank() && rawActionId.length() <= 32)
+                ? rawActionId
+                : "agt_" + UUID.randomUUID().toString().replace("-", "").substring(0, 24);
+        PendingAction existingByKey = pendingActionRepository.findByActionKey(actionKey).orElse(null);
+        if (existingByKey != null) {
+            if ("PENDING".equals(existingByKey.getStatus()) && Objects.equals(existingByKey.getUserId(), user.userId())) {
+                return existingByKey;
+            }
+            actionKey = "agt_" + UUID.randomUUID().toString().replace("-", "").substring(0, 24);
+        }
+        String actionType = truncateNonBlank(
+                readString(pc.get("action_type"), pc.get("actionType")),
+                "AGENT_STEP_APPROVAL",
+                64
+        ).toUpperCase(Locale.ROOT);
+        String fallbackDesc = linkedStep != null
+                ? "Agent 任务步骤需要人工审批：" + linkedStep.getTitle()
+                : "Agent 任务需要人工审批";
+        String description = truncateNonBlank(readString(pc.get("description"), null), fallbackDesc, 500);
+
+        Map<String, Object> args = new LinkedHashMap<>();
+        args.put("taskId", task.getId());
+        if (linkedStep != null) {
+            args.put("stepKey", linkedStep.getStepKey());
+            args.put("title", linkedStep.getTitle());
+        }
+        Object rawArgs = pc.get("arguments");
+        if (rawArgs instanceof Map<?, ?> argMap) {
+            Map<String, Object> copiedArgs = new LinkedHashMap<>();
+            for (Map.Entry<?, ?> e : argMap.entrySet()) {
+                if (e.getKey() != null) {
+                    copiedArgs.put(String.valueOf(e.getKey()), e.getValue());
+                }
+            }
+            if (!copiedArgs.isEmpty()) {
+                args.put("arguments", copiedArgs);
+            }
+        }
+
+        PendingAction action = new PendingAction();
+        action.setActionKey(actionKey);
+        action.setUserId(user.userId());
+        action.setConversationId(conversationId);
+        action.setActionType(actionType);
+        action.setDescription(description);
+        action.setArgumentsJson(safeToJson(args));
+        action.setStatus("PENDING");
+        PendingAction saved = pendingActionRepository.save(action);
+
+        auditService.record(
+                user.userId(),
+                user.username(),
+                "SENSITIVE_ACTION_REQUESTED",
+                "SENSITIVE",
+                "taskId=" + task.getId()
+                        + (linkedStep != null ? ", stepKey=" + linkedStep.getStepKey() : "")
+                        + " | " + saved.getActionType() + ": " + saved.getDescription()
+        );
+        return saved;
+    }
+
+    private static String findFirstFailedStepError(List<AgentTaskStepEntity> steps) {
+        for (AgentTaskStepEntity step : steps) {
+            if ("FAILED".equals(step.getStatus()) && step.getErrorMessage() != null && !step.getErrorMessage().isBlank()) {
+                return step.getErrorMessage();
+            }
+        }
+        return null;
+    }
+
+    private void recordExecutionUsageLogs(
+            Long userId,
+            AgentTaskEntity task,
+            List<AgentTaskStepEntity> steps,
+            List<Map<?, ?>> rawStepResults,
+            Map<String, Object> runResp,
+            Map<String, Object> requestPayload,
+            int measuredLatencyMs
+    ) {
+        if (modelRoutingService == null || userId == null) {
+            return;
+        }
+        try {
+            List<Map<?, ?>> usageLogs = extractMapList(runResp.get("usage_logs"), runResp.get("usageLogs"));
+            if (!usageLogs.isEmpty()) {
+                for (Map<?, ?> entry : usageLogs) {
+                    recordSingleUsageMap(userId, task, entry, requestPayload, measuredLatencyMs);
+                }
+                return;
+            }
+
+            boolean recordedPerStep = false;
+            for (Map<?, ?> stepItem : rawStepResults) {
+                if (isResumedCheckpointStep(stepItem)) {
+                    continue;
+                }
+                Object stepUsage = stepItem.get("usage");
+                if (stepUsage == null) {
+                    stepUsage = stepItem.get("token_usage");
+                }
+                if (stepUsage instanceof Map<?, ?> usageMap) {
+                    Map<String, Object> merged = new LinkedHashMap<>();
+                    for (Map.Entry<?, ?> e : usageMap.entrySet()) {
+                        if (e.getKey() != null) {
+                            merged.put(String.valueOf(e.getKey()), e.getValue());
+                        }
+                    }
+                    merged.putIfAbsent("provider_code", readString(
+                            stepItem.get("assigned_provider"),
+                            readString(stepItem.get("assigned_provider_code"), stepItem.get("provider"))
+                    ));
+                    merged.putIfAbsent("model_name", readString(
+                            stepItem.get("assigned_model"),
+                            readString(stepItem.get("assigned_model_name"), stepItem.get("model"))
+                    ));
+                    merged.putIfAbsent("scene_key", readString(stepItem.get("model_policy_key"), stepItem.get("scene_key")));
+                    if (stepItem.get("latency_ms") != null) {
+                        merged.putIfAbsent("latency_ms", stepItem.get("latency_ms"));
+                    }
+                    if (stepItem.get("output_payload") instanceof Map<?, ?> payloadMap) {
+                        String routeNote = readString(payloadMap.get("route_note"), null);
+                        if (routeNote != null) {
+                            merged.putIfAbsent("route_reason", routeNote);
+                        }
+                    }
+                    recordSingleUsageMap(userId, task, merged, requestPayload, 0);
+                    recordedPerStep = true;
+                }
+            }
+            if (recordedPerStep) {
+                return;
+            }
+
+            Object topUsage = runResp.get("usage");
+            if (topUsage == null) {
+                topUsage = runResp.get("token_usage");
+            }
+            if (topUsage instanceof Map<?, ?> usageMap) {
+                Map<String, Object> merged = new LinkedHashMap<>();
+                for (Map.Entry<?, ?> e : usageMap.entrySet()) {
+                    if (e.getKey() != null) {
+                        merged.put(String.valueOf(e.getKey()), e.getValue());
+                    }
+                }
+                merged.putIfAbsent("provider_code", readString(runResp.get("provider"), null));
+                merged.putIfAbsent("model_name", readString(runResp.get("model"), null));
+                merged.putIfAbsent("route_reason", readString(runResp.get("route_reason"), null));
+                recordSingleUsageMap(userId, task, merged, requestPayload, measuredLatencyMs);
+                return;
+            }
+
+            AgentTaskStepEntity firstExecuted = steps.stream()
+                    .filter(s -> "COMPLETED".equals(s.getStatus()) || "FAILED".equals(s.getStatus()))
+                    .findFirst()
+                    .orElse(null);
+            if (firstExecuted != null) {
+                String providerCode = firstExecuted.getAssignedProviderCode() != null
+                        ? firstExecuted.getAssignedProviderCode()
+                        : extractPayloadProvider(requestPayload);
+                String modelName = firstExecuted.getAssignedModelName() != null
+                        ? firstExecuted.getAssignedModelName()
+                        : extractPayloadModel(requestPayload);
+                modelRoutingService.recordUsageLog(
+                        userId,
+                        task.getConversationId(),
+                        task.getId(),
+                        resolveStepPolicyKey(firstExecuted),
+                        providerCode,
+                        modelName,
+                        "多 Agent DAG 执行汇总",
+                        0,
+                        0,
+                        0,
+                        measuredLatencyMs,
+                        !"FAILED".equals(task.getStatus()),
+                        task.getErrorMessage()
+                );
+            }
+        } catch (Exception ignored) {
+            // 记账异常不阻断主流程
+        }
+    }
+
+    private void recordSingleUsageMap(
+            Long userId,
+            AgentTaskEntity task,
+            Map<?, ?> entry,
+            Map<String, Object> requestPayload,
+            int fallbackLatencyMs
+    ) {
+        String sceneKey = truncateNonBlank(
+                readString(entry.get("scene_key"), entry.get("sceneKey")),
+                "planning",
+                48
+        );
+        String providerCode = truncateNonBlank(
+                readString(entry.get("provider_code"), readString(entry.get("providerCode"), entry.get("provider"))),
+                extractPayloadProvider(requestPayload),
+                32
+        );
+        String modelName = truncateNonBlank(
+                readString(entry.get("model_name"), readString(entry.get("modelName"), entry.get("model"))),
+                extractPayloadModel(requestPayload),
+                96
+        );
+        String routeReason = readString(entry.get("route_reason"), entry.get("routeReason"));
+        if (routeReason == null) {
+            routeReason = "多 Agent DAG 步骤执行";
+        }
+        routeReason = scrubPayloadSecrets(routeReason, requestPayload);
+        int promptTokens = Math.max(0, parseInt(entry.get("prompt_tokens"), entry.get("promptTokens"), 0));
+        int completionTokens = Math.max(0, parseInt(entry.get("completion_tokens"), entry.get("completionTokens"), 0));
+        int totalTokens = Math.max(0, parseInt(entry.get("total_tokens"), entry.get("totalTokens"), promptTokens + completionTokens));
+        int latencyMs = Math.max(0, parseInt(entry.get("latency_ms"), entry.get("latencyMs"), fallbackLatencyMs));
+        boolean success = parseBoolean(entry.get("success"), null, true);
+        String err = truncateNullable(scrubPayloadSecrets(readString(entry.get("error_message"), entry.get("errorMessage")), requestPayload), 255);
+
+        modelRoutingService.recordUsageLog(
+                userId,
+                task.getConversationId(),
+                task.getId(),
+                sceneKey,
+                providerCode,
+                modelName,
+                routeReason,
+                promptTokens,
+                completionTokens,
+                totalTokens,
+                latencyMs,
+                success,
+                err
+        );
+    }
+
+    private void recordTaskExecutionErrorUsage(
+            Long userId,
+            Long conversationId,
+            Long taskId,
+            Map<String, Object> requestPayload,
+            int latencyMs,
+            Exception ex
+    ) {
+        if (modelRoutingService == null || userId == null) {
+            return;
+        }
+        try {
+            String msg = AiErrorMessageResolver.resolveMessage(ex);
+            msg = scrubPayloadSecrets(msg, requestPayload);
+            modelRoutingService.recordUsageLog(
+                    userId,
+                    conversationId,
+                    taskId,
+                    "planning",
+                    extractPayloadProvider(requestPayload),
+                    extractPayloadModel(requestPayload),
+                    "多 Agent DAG 执行异常",
+                    0,
+                    0,
+                    0,
+                    latencyMs,
+                    false,
+                    truncateNullable(msg, 255)
+            );
+        } catch (Exception ignored) {
+        }
+    }
+
+    private void persistTaskMemoriesOnExecution(
+            UserPrincipal user,
+            AgentTaskEntity task,
+            List<AgentTaskStepEntity> steps,
+            Map<String, Object> runResp,
+            Set<String> executedStepKeys
+    ) {
+        if (layeredMemoryService == null) {
+            return;
+        }
+        String taskScope = "task:" + task.getId();
+
+        List<Map<?, ?>> workingMemories = extractMapList(
+                runResp.get("working_memories"),
+                runResp.get("workingMemories")
+        );
+        for (int i = 0; i < workingMemories.size(); i++) {
+            Map<?, ?> wm = workingMemories.get(i);
+            String content = readString(wm.get("content"), null);
+            if (content == null) {
+                continue;
+            }
+            String memoryKey = truncateNullable(readString(wm.get("memory_key"), wm.get("memoryKey")), 120);
+            if (memoryKey == null) {
+                memoryKey = "task_" + task.getId() + "_wm_" + (i + 1);
+            }
+            layeredMemoryService.upsertSystemMemory(
+                    user.userId(),
+                    user.username(),
+                    new LayeredMemoryUpsertRequest(
+                            LayeredMemoryService.LAYER_TASK_WORKING,
+                            taskScope,
+                            memoryKey,
+                            truncate(content, 4000),
+                            "AGENT",
+                            taskScope,
+                            null,
+                            null
+                    )
+            );
+        }
+
+        String summaryContent = task.getFinalSummary();
+        if (summaryContent == null || summaryContent.isBlank()) {
+            StringBuilder sb = new StringBuilder();
+            for (AgentTaskStepEntity step : steps) {
+                if ("COMPLETED".equals(step.getStatus()) && (executedStepKeys.isEmpty() || executedStepKeys.contains(step.getStepKey()))) {
+                    if (!sb.isEmpty()) {
+                        sb.append("；");
+                    }
+                    sb.append(step.getTitle());
+                    if (step.getOutputJson() != null && !step.getOutputJson().isBlank()) {
+                        sb.append(": ").append(truncate(step.getOutputJson(), 200));
+                    }
+                }
+            }
+            if (!sb.isEmpty()) {
+                summaryContent = sb.toString();
+            }
+        }
+        if (summaryContent != null && !summaryContent.isBlank()) {
+            layeredMemoryService.upsertSystemMemory(
+                    user.userId(),
+                    user.username(),
+                    new LayeredMemoryUpsertRequest(
+                            LayeredMemoryService.LAYER_TASK_WORKING,
+                            taskScope,
+                            "task_" + task.getId() + "_summary",
+                            truncate(summaryContent, 4000),
+                            "AGENT",
+                            taskScope,
+                            null,
+                            null
+                    )
+            );
+        }
+
+        if ("COMPLETED".equals(task.getStatus())) {
+            layeredMemoryService.archiveTaskWorkingMemories(user.userId(), task.getId());
+        }
+    }
+
+    private static String extractPayloadProvider(Map<String, Object> payload) {
+        if (payload != null && payload.get("provider_config") instanceof Map<?, ?> cfg) {
+            String code = readString(cfg.get("provider_code"), null);
+            if (code != null) {
+                return truncate(code, 32);
+            }
+        }
+        return "mock";
+    }
+
+    private static String extractPayloadModel(Map<String, Object> payload) {
+        if (payload != null && payload.get("provider_config") instanceof Map<?, ?> cfg) {
+            String model = readString(cfg.get("model_name"), null);
+            if (model != null) {
+                return truncate(model, 96);
+            }
+        }
+        return "unknown";
+    }
+
+    public static String scrubPayloadSecrets(String text, Map<String, Object> payload) {
+        if (text == null || text.isEmpty()) {
+            return text;
+        }
+        String scrubbed = text;
+        if (payload != null && !payload.isEmpty()) {
+            Set<String> secretValues = new LinkedHashSet<>();
+            collectSecretsFromValue(payload, secretValues);
+            List<String> sortedSecrets = new ArrayList<>(secretValues);
+            sortedSecrets.sort(Comparator.comparingInt(String::length).reversed());
+            for (String secret : sortedSecrets) {
+                if (scrubbed.contains(secret)) {
+                    scrubbed = scrubbed.replace(secret, "****");
+                }
+            }
+        }
+        scrubbed = BEARER_SECRET_PATTERN.matcher(scrubbed).replaceAll("Bearer ****");
+        scrubbed = SK_SECRET_PATTERN.matcher(scrubbed).replaceAll("sk-****");
+        return scrubbed;
+    }
+
+    private static void collectSecretsFromValue(Object value, Set<String> out) {
+        if (value instanceof Map<?, ?> map) {
+            for (Map.Entry<?, ?> entry : map.entrySet()) {
+                Object rawKey = entry.getKey();
+                Object rawVal = entry.getValue();
+                if (rawVal == null) {
+                    continue;
+                }
+                String keyLower = rawKey != null ? String.valueOf(rawKey).trim().toLowerCase(Locale.ROOT) : "";
+                if (!keyLower.isEmpty() && SENSITIVE_SECRET_KEYS.contains(keyLower)) {
+                    if (rawVal instanceof CharSequence || rawVal instanceof Number) {
+                        String secret = String.valueOf(rawVal).trim();
+                        if (secret.length() >= 4) {
+                            out.add(secret);
+                        }
+                    } else {
+                        collectSecretsFromValue(rawVal, out);
+                    }
+                } else {
+                    collectSecretsFromValue(rawVal, out);
+                }
+            }
+        } else if (value instanceof Collection<?> col) {
+            for (Object item : col) {
+                collectSecretsFromValue(item, out);
+            }
+        }
+    }
+
+    private static int elapsedMs(long startNanos) {
+        long elapsed = (System.nanoTime() - startNanos) / 1_000_000L;
+        return (int) Math.max(0L, Math.min(Integer.MAX_VALUE, elapsed));
+    }
+
+    private record ExecutePrep(
+            AgentTaskView immediateView,
+            Long conversationId,
+            Map<String, Object> payload
+    ) {}
 
     private record PlannedStepSpec(
             String stepKey,

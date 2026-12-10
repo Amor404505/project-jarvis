@@ -9,4 +9,5 @@ import java.util.Optional;
 public interface PendingActionRepository extends JpaRepository<PendingAction, Long> {
     List<PendingAction> findByUserIdAndStatusOrderByCreatedAtDesc(Long userId, String status);
     Optional<PendingAction> findByIdAndUserId(Long id, Long userId);
+    Optional<PendingAction> findByActionKey(String actionKey);
 }

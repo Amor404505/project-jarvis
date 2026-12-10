@@ -219,7 +219,13 @@ public class VoiceWebSocketHandler extends AbstractWebSocketHandler {
                     "max_retries",
                     "require_tools",
                     "provider_config",
-                    "fallback_provider_config"
+                    "fallback_provider_config",
+                    "entry_channel",
+                    "tool_configs",
+                    "layered_memories",
+                    "project_tasks_summary",
+                    "allowed_kb_ids",
+                    "kb_names"
             )) {
                 Object val = routeParams.get(routeField);
                 if (val != null) {
