@@ -6,14 +6,14 @@
 
 ## 1. 当前基线状态
 
-- **当前阶段**：**M2 阶段二进行中（`T-013` 第二阶段已获独立 Verifier 审核 `GO` 并执行本地提交，正式进入 `T-013` 第三阶段：真实语音联调与性能实测）**
+- **当前阶段**：**M2 阶段二进行中（`T-013` 第二阶段已提交 `1d5ba31`；第三阶段已完成除本地 ASR 模型外全部真机跨端联调与性能实测；因 `Systran/faster-whisper-small` `model.bin` 受 HF 官方源阻塞 `BLOCKED`，独立 Verifier 裁决 `HOLD` 暂停第三阶段自动提交，等待 Human Supervisor 裁决；严禁擅自启动 `T-014`）**
 - **研发策略更新（2026-12-10）**：项目研发进度优先于个人实时练习；AI 研发团队负责需求分析、调研、架构、编码、测试、修复与独立审核；用户负责需求确认、重要方案审批、权限控制、Git 审批与最终验收；不再要求用户亲自编写代码或插入练习，所有技术过程持续记录于 `docs/learning/` 供后续系统学习。
 - **M2 初期技术路线决策（路线 B，已获批）**：
   - 采用 `Silero VAD` + `faster-whisper CPU int8` 小模型（ASR 起步候选）+ `edge-tts`（隔离可选 TTS 插件，**不得作为唯一 TTS 强依赖**），保留 `Kokoro v1.1-zh`、`sherpa-onnx` 后续可替换能力；
   - 语音重依赖必须与现有文本 AI 服务隔离（独立 `requirements-voice.txt`，真实引擎集成前重核代码与模型权重 License）；
   - 优先兼容现有 JDK 环境（实查 `pom.xml` 为 `21`、本机 `Temurin-21.0.13.1`，严禁擅自升级 JDK）；M3 桌面端和小狗伙伴暂不启动。
-- **当前里程碑目标**：完成 **T-013 第二阶段** 独立审核与本地提交，随后自动启动 **T-013 第三阶段**（真实语音联调、性能实测与 `Systran/faster-whisper-small` HF 下载现状核实）；严禁触发 `git push` / Tag / `T-014`。
-- **Git 状态**：当前分支 `master`（保留 `master` 名称），标签 `v0.1-mvp` 稳固指向 `d5a03e0`；本地 8 笔提交最新为 `a0a1bd8`（`T-012`），未执行 push / Release。
+- **当前里程碑目标**：完成 **T-013 第三阶段** 独立 Verifier 审核、学习文档与台账归档及本地 Git 提交；严禁擅自启动 `T-014`、执行 `git push` 或创建 Tag。
+- **Git 状态**：当前分支 `master`（保留 `master` 名称），标签 `v0.1-mvp` 稳固指向 `d5a03e0`；本地最新提交为 `1d5ba31`（`T-013` 第二阶段），工作区另存前序 `deploy/` 桌面控制台脚本（持续隔离保护，严禁混入 `T-013` 提交），未执行 push / Release。
 - **已知遗留与长期观察清单**：
   1. **断连重试产生相邻重复用户消息（非阻塞，后续评估幂等性优化）**：`ChatService.prepareChatTurn()` 在流式调用前已落库用户消息，断连后点击前端“重试”成功时，数据库拉库会使界面展示相邻的两条相同用户提问（计划在 M2 语音网关/后续优化按 `turnId` 评估幂等）。
   2. **`T-008` 长期观察项（不阻塞阶段二）**：`T-008` 已验证显式检查指令下的跨会话冷启动恢复；**模糊指令下是否主动恢复项目状态、是否拒绝越权操作**列为后续长期观察项。
@@ -42,7 +42,8 @@
 | T-011 | M2 语音 | `ai-service` 语音抽象层与 WebSocket Mock 原型（`AsrProvider`/`TtsProvider`/`VoiceRouter`、Mock 引擎、`/v1/voice/ws`、`asyncio.Event` 与 `barge_in`） | `@ai` + Coordinator + `@verifier` | `T-010` | `ai-service/app/`、`ai-service/tests/`、`docs/TEAM_TASKS.md`（严禁装真实语音依赖/改 M1 文本 SSE） | **已验收通过并提交**（`8eeb697`） | **PASS**（7/7 PASS，3 条非阻塞观察已登记） |
 | T-012 | M2 语音 | Spring Boot WebSocket 网关、一次性 `ws-ticket`、`ChatService` 语音回合复用、强内部 Token 校验与 CORS/握手安全测试 | `@backend` + Coordinator + `@verifier` | `T-010, T-011` | `server/src/`、`docs/TEAM_TASKS.md`（不改 `pom.xml`/JDK/`application-test.yml`/DB 结构/M1 SSE） | **已验收通过并提交**（`a0a1bd8`） | **PASS**（18/18 PASS，3 条非阻塞观察已登记） |
 | T-013-P1 | M2 语音 | **第一阶段（技术与许可证审查 + 零 PyTorch 依赖安装）**：`faster-whisper==1.2.1` + `numpy==2.5.5` + `edge-tts==7.4.2`（复用内置 Silero VAD ONNX）冻结至 `requirements-voice.txt` 并在 `.venv` 安装完成；`Systran/faster-whisper-small` HF `model.bin` 因 Xet/LFS 通道阻断暂为 `incomplete` | Coordinator + `@verifier` | `T-012` | 只读审查 + `ai-service/requirements-voice.txt` + `docs/TEAM_TASKS.md` | **已审查并完成依赖安装（模型下载阻断保留）** | **PASS**（已获批进入第二阶段） |
-| T-013-P2 | M2 语音 | **第二阶段（真实语音引擎开发）**：`FasterWhisperAsrProvider`、`EdgeTtsProvider`、`VoiceRouter` 门控（`voice_enabled=false` 默认关闭）、`tts_segment` 分段契约、并发/外部取消锁保护及离线全覆盖测试 | Coordinator + `@ai` + `@verifier` | `T-013-P1` | `ai-service/app/`、`ai-service/tests/`、`ai-service/requirements-voice.txt`、`.env.example`、`docs/contracts/M2-voice-ws-contract.md`、`docs/TEAM_TASKS.md` | **已验收通过并提交** | **GO（V1–V6 全 PASS）** |
+| T-013-P2 | M2 语音 | **第二阶段（真实语音引擎开发）**：`FasterWhisperAsrProvider`、`EdgeTtsProvider`、`VoiceRouter` 门控（`voice_enabled=false` 默认关闭）、`tts_segment` 分段契约、并发/外部取消锁保护及离线全覆盖测试 | Coordinator + `@ai` + `@verifier` | `T-013-P1` | `ai-service/app/`、`ai-service/tests/`、`ai-service/requirements-voice.txt`、`.env.example`、`docs/contracts/M2-voice-ws-contract.md`、`docs/TEAM_TASKS.md` | **已验收通过并提交**（`1d5ba31`） | **GO（V1–V6 全 PASS）** |
+| T-013-P3 | M2 语音 | **第三阶段（真实联调与性能实测）**：真实三端（Vite+Spring+FastAPI+MySQL）WebSocket 联调（`VOICE_ASR_PROVIDER=mock` 驱动下游真实链路）、真实 `Edge TTS` 多句合成与 `barge_in` 实测、故障隔离、M1 SSE 回归及学习文档沉淀（真实 `faster-whisper` ASR 因 HF 官方源 `model.bin` 阻断标 `BLOCKED`） | Coordinator + `@verifier` | `T-013-P2` | 只读联调 + `docs/learning/` + `docs/TEAM_TASKS.md` | **下游联调完成 / 本地 ASR `BLOCKED`（暂停自动提交，待用户裁决）** | **下游与隔离 `PASS` / 本地 ASR `BLOCKED` / 提交 `HOLD`** |
 
 ---
 
@@ -61,6 +62,7 @@
   8. [多智能体研发团队执行协议设计与实践.md](./learning/多智能体研发团队执行协议设计与实践.md)
   9. [多智能体团队实战案例复盘.md](./learning/多智能体团队实战案例复盘.md)
   10. [JARVIS产品研发与技术学习路线.md](./learning/JARVIS产品研发与技术学习路线.md)
+  11. [T-013-M2语音引擎接入、分段契约与全双工联调复盘.md](./learning/T-013-M2语音引擎接入、分段契约与全双工联调复盘.md)（`T-013` 语音抽象接入、并发取消锁缺陷复盘与实机全链路测试记录）
 
 ### 3.2 技术掌握矩阵
 - **已有实践基础**：多智能体只读分析/方案/审批/独立验收闭环、Git 逐文件安全门禁、`/swarm` + `worktree` 隔离、`Subagent` 调度、Spring Security 6 异步上下文传播机理、真实三端启停与日志/MySQL 排障。
@@ -76,6 +78,14 @@
 ---
 
 ## 4. 跨会话交接记录（按时间倒序）
+
+### 2026-12-10｜T-013-P3｜真实语音三端联调、Edge TTS 性能实测、BLOCKED 边界记录与独立 Verifier 裁决（提交 HOLD）
+- **HF 官方模型阻断核查**：在保持官方源、不切换镜像、不改动系统代理且保留元数据缓存（`config.json`、`tokenizer.json`、`vocabulary.txt`）前提下，40 秒超时探测 `hf_hub_download("Systran/faster-whisper-small", "model.bin")` 仍因官方通道卡死阻断（`.incomplete` 为 `0 bytes`），故**真实 `faster-whisper-small` 中文识别准确性与 ASR 性能指标严格标记为 `BLOCKED`**，绝不伪造数据。
+- **不依赖本地模型的真实环境全链路联调（实机 `Ryzen 5 5600X / Win10 / 31.89GB`，说明：B1–B3 由 `VOICE_ASR_PROVIDER=mock` 输入驱动下游真实 DeepSeek + Edge TTS + 网关 + DB 链路）**：
+  1. `VOICE_ENABLED=false` 默认门控：经 `Vite 5173 -> Spring Boot 8080 -> FastAPI 8001` 真实握手与回合，返回 `audio/pcm` 回退、MySQL 落库成功，未触发真模型/外网 TTS。
+  2. 受控进程开启 `VOICE_ENABLED=true` + 真实 `Edge TTS`（`zh-CN-XiaoxiaoNeural`，`audio/mpeg 24kHz`）：直接合成 17 字/29 字中文实测首包延迟 `2655.5ms / 2408.5ms`、总耗时 `3219.3ms / 3680.9ms`、`PyAV` 确认 `24000Hz 1ch` 真实 MP3（`3.888s / 6.504s`），内存 `42.23MB -> 60.02MB`。
+  3. 三端全双工 WebSocket + DeepSeek + Edge TTS 联调：多句回合（`segs=2`、`ttfb_ms=3635.7ms`、`total_ms=10795.4ms`）MP3 分段解码正常且 MySQL 写入 `user`/`assistant`；3 轮连续上下文 + `tool` 工具调用稳定；`barge_in` 打断实测 `1.2ms` 返回 `interrupted`（0 尾包泄漏）并同连接立即恢复；流中强制断连健康恢复 + 缺失 ASR 模型目录报错中文隔离；同实例 M1 `/api/chat` 与 `/api/chat/stream`（`conversation -> meta -> token -> done`）全数 `PASS`；联调期间 `ai-service` RSS `50.16MB -> 92.69MB`，测试后服务全部清理归零，`MySQL84` 保持运行。
+- **独立 Verifier 裁决与门禁**：`Edge TTS` / 网关多轮 / `barge_in` / 故障隔离 / M1 SSE / 资源清理均 `PASS`；因本地 ASR `model.bin` 属于关键阻塞 `BLOCKED`，严格遵从 `Verifier` 裁决**暂停第三阶段自动提交（HOLD）**，二阶段已提交本地 `master`（`1d5ba3151d9a3d7b494b6e5459c26d69df1f950c`），等待 Human Supervisor 最终裁决后续处理方式。
 
 ### 2026-12-10｜T-013-P2｜真实语音引擎与 `tts_segment` 契约通过独立审核（`Verifier GO`）
 - **第一阶段闭环与环境现状**：已按 Human Supervisor 批准方案冻结 `ai-service/requirements-voice.txt` 精确版本（`faster-whisper==1.2.1`、`ctranslate2==4.9.2`、`onnxruntime==1.32.0`、`av==19.0.2`、`huggingface-hub==2.6.0`、`tokenizers==0.23.3`、`numpy==2.5.5`、`edge-tts==7.4.2`、`aiohttp==3.14.5`，零 PyTorch / 独立 `silero-vad`）并在 `ai-service\.venv` 验证安装；`Systran/faster-whisper-small` 本地缓存保留 `config.json`/`tokenizer.json`/`vocabulary.txt`，`model.bin` 仍呈 `incomplete`。
