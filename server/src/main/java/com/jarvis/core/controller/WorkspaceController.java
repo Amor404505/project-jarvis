@@ -78,12 +78,12 @@ public class WorkspaceController {
         return Map.of("status", "deleted");
     }
 
-    @GetMapping("/actions/pending")
+    @GetMapping({"/actions/pending", "/workspace/pending-actions"})
     public List<PendingAction> listPendingActions(@AuthenticationPrincipal UserPrincipal user) {
         return workspaceService.listPendingActions(user.userId());
     }
 
-    @PostMapping("/actions/{id}/resolve")
+    @PostMapping({"/actions/{id}/resolve", "/workspace/pending-actions/{id}/resolve"})
     public PendingAction resolveAction(
             @AuthenticationPrincipal UserPrincipal user,
             @PathVariable Long id,

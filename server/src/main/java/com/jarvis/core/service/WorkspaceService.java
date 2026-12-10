@@ -2,16 +2,21 @@ package com.jarvis.core.service;
 
 import com.jarvis.core.dto.ApiDtos.MemoryCreateRequest;
 import com.jarvis.core.dto.ApiDtos.TodoCreateRequest;
+import com.jarvis.core.entity.AgentTaskEntity;
+import com.jarvis.core.entity.AgentTaskStepEntity;
 import com.jarvis.core.entity.AuditLog;
 import com.jarvis.core.entity.ChatMessage;
 import com.jarvis.core.entity.MemoryItem;
 import com.jarvis.core.entity.PendingAction;
 import com.jarvis.core.entity.TodoItem;
+import com.jarvis.core.repository.AgentTaskRepository;
+import com.jarvis.core.repository.AgentTaskStepRepository;
 import com.jarvis.core.repository.ChatMessageRepository;
 import com.jarvis.core.repository.MemoryItemRepository;
 import com.jarvis.core.repository.PendingActionRepository;
 import com.jarvis.core.repository.TodoItemRepository;
 import com.jarvis.core.security.UserPrincipal;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -28,6 +33,8 @@ public class WorkspaceService {
     private final PendingActionRepository pendingActionRepository;
     private final ChatMessageRepository messageRepository;
     private final AuditService auditService;
+    private final AgentTaskRepository agentTaskRepository;
+    private final AgentTaskStepRepository agentTaskStepRepository;
 
     public WorkspaceService(
             TodoItemRepository todoRepository,
@@ -36,11 +43,34 @@ public class WorkspaceService {
             ChatMessageRepository messageRepository,
             AuditService auditService
     ) {
+        this(
+                todoRepository,
+                memoryRepository,
+                pendingActionRepository,
+                messageRepository,
+                auditService,
+                null,
+                null
+        );
+    }
+
+    @Autowired
+    public WorkspaceService(
+            TodoItemRepository todoRepository,
+            MemoryItemRepository memoryRepository,
+            PendingActionRepository pendingActionRepository,
+            ChatMessageRepository messageRepository,
+            AuditService auditService,
+            AgentTaskRepository agentTaskRepository,
+            AgentTaskStepRepository agentTaskStepRepository
+    ) {
         this.todoRepository = todoRepository;
         this.memoryRepository = memoryRepository;
         this.pendingActionRepository = pendingActionRepository;
         this.messageRepository = messageRepository;
         this.auditService = auditService;
+        this.agentTaskRepository = agentTaskRepository;
+        this.agentTaskStepRepository = agentTaskStepRepository;
     }
 
     public List<TodoItem> listTodos(Long userId) {
@@ -123,7 +153,89 @@ public class WorkspaceService {
                 : "已取消敏感操作（" + action.getActionType() + "）：" + action.getDescription() + "。");
         messageRepository.save(notice);
 
+        syncAgentTaskStepsOnActionResolved(user, action, approve);
+
         return action;
+    }
+
+    private void syncAgentTaskStepsOnActionResolved(UserPrincipal user, PendingAction action, boolean approve) {
+        if (agentTaskStepRepository == null || agentTaskRepository == null || action.getId() == null) {
+            return;
+        }
+        List<AgentTaskStepEntity> linkedSteps = agentTaskStepRepository.findByPendingActionId(action.getId());
+        if (linkedSteps.isEmpty()) {
+            return;
+        }
+        Instant now = Instant.now();
+        for (AgentTaskStepEntity step : linkedSteps) {
+            if (!"WAITING_APPROVAL".equals(step.getStatus())) {
+                continue;
+            }
+            AgentTaskEntity task = agentTaskRepository.findById(step.getTaskId()).orElse(null);
+            if (task == null || "CANCELLED".equals(task.getStatus()) || "COMPLETED".equals(task.getStatus())) {
+                continue;
+            }
+
+            if (approve) {
+                step.setStatus("READY");
+                step.setErrorMessage(null);
+                step.setUpdatedAt(now);
+                agentTaskStepRepository.save(step);
+
+                if ("WAITING_APPROVAL".equals(task.getStatus()) || "PLANNING".equals(task.getStatus())) {
+                    task.setStatus("RUNNING");
+                    task.setUpdatedAt(now);
+                    agentTaskRepository.save(task);
+                }
+                auditService.record(
+                        user.userId(),
+                        user.username(),
+                        "AGENT_STEP_APPROVAL_GRANTED",
+                        "SENSITIVE",
+                        "taskId=" + task.getId()
+                                + ", stepKey=" + step.getStepKey()
+                                + ", pendingActionId=" + action.getId()
+                );
+            } else {
+                step.setStatus("FAILED");
+                step.setErrorMessage("用户拒绝敏感操作审批");
+                step.setUpdatedAt(now);
+                agentTaskStepRepository.save(step);
+
+                List<AgentTaskStepEntity> allSteps = agentTaskStepRepository.findByTaskIdOrderByPriorityAscIdAsc(task.getId());
+                boolean hasExecutable = allSteps.stream().anyMatch(s ->
+                        "READY".equals(s.getStatus()) || "RUNNING".equals(s.getStatus())
+                );
+                boolean hasWaitingApproval = allSteps.stream().anyMatch(s ->
+                        "WAITING_APPROVAL".equals(s.getStatus())
+                );
+                if (!"PAUSED".equals(task.getStatus())) {
+                    if (hasExecutable) {
+                        task.setStatus("RUNNING");
+                    } else if (hasWaitingApproval) {
+                        task.setStatus("WAITING_APPROVAL");
+                    } else {
+                        task.setStatus("FAILED");
+                        String err = "用户拒绝敏感操作审批：" + step.getTitle();
+                        task.setErrorMessage(err.length() > 500 ? err.substring(0, 500) : err);
+                        task.setCompletedAt(now);
+                    }
+                    task.setUpdatedAt(now);
+                    agentTaskRepository.save(task);
+                }
+
+                auditService.record(
+                        user.userId(),
+                        user.username(),
+                        "AGENT_STEP_APPROVAL_REJECTED",
+                        "SENSITIVE",
+                        "taskId=" + task.getId()
+                                + ", stepKey=" + step.getStepKey()
+                                + ", pendingActionId=" + action.getId()
+                                + ", taskStatus=" + task.getStatus()
+                );
+            }
+        }
     }
 
     public List<AuditLog> listAuditLogs(Long userId) {

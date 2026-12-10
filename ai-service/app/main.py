@@ -7,8 +7,13 @@ from typing import Any
 from fastapi import FastAPI, Header, HTTPException, WebSocket, WebSocketDisconnect
 from fastapi.responses import StreamingResponse
 
+from app.agent import classify_intent, generate_agent_plan
 from app.config import settings
 from app.models.schemas import (
+    AgentIntentRequest,
+    AgentIntentResponse,
+    AgentPlanRequest,
+    AgentPlanResponse,
     ChatMessage,
     ChatRequest,
     ChatResponse,
@@ -192,6 +197,39 @@ async def rag_search(
         raise HTTPException(status_code=400, detail=str(exc)) from exc
     except Exception as exc:
         raise HTTPException(status_code=502, detail=f"知识库混合检索失败：{exc}") from exc
+
+
+@app.post("/v1/agent/intent", response_model=AgentIntentResponse)
+async def agent_intent(
+    req: AgentIntentRequest,
+    x_internal_token: str | None = Header(default=None),
+) -> AgentIntentResponse:
+    _verify_internal_token(x_internal_token)
+    try:
+        return classify_intent(
+            req.goal,
+            messages=req.messages,
+            allowed_kb_ids=req.allowed_kb_ids,
+            force_mode=req.force_mode,
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    except Exception as exc:
+        raise HTTPException(status_code=500, detail=f"意图识别失败：{exc}") from exc
+
+
+@app.post("/v1/agent/plan", response_model=AgentPlanResponse)
+async def agent_plan(
+    req: AgentPlanRequest,
+    x_internal_token: str | None = Header(default=None),
+) -> AgentPlanResponse:
+    _verify_internal_token(x_internal_token)
+    try:
+        return await generate_agent_plan(req)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    except Exception as exc:
+        raise HTTPException(status_code=502, detail=f"Agent 规划生成失败：{exc}") from exc
 
 
 MAX_SEEN_TURN_IDS = 1000

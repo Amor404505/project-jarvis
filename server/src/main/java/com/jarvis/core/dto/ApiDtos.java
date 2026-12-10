@@ -364,4 +364,94 @@ public final class ApiDtos {
             List<KnowledgeCitationView> citations,
             String wrappedContext
     ) {}
+
+    public record AgentTaskCreateRequest(
+            @NotBlank(message = "任务目标不能为空")
+            @Size(max = 4000, message = "任务目标长度不能超过 4000 个字符")
+            String goal,
+            Long conversationId,
+            @Size(max = 64, message = "回合标识长度不能超过 64 个字符")
+            String turnId,
+            @Size(max = 24, message = "入口渠道长度不能超过 24 个字符")
+            String entryChannel,
+            @Size(max = 16, message = "执行模式长度不能超过 16 个字符")
+            String executionMode,
+            Integer maxSteps,
+            Integer timeoutSeconds,
+            List<Long> kbIds,
+            String provider,
+            String model,
+            Long providerConfigId,
+            String sceneKey
+    ) {}
+
+    public record AgentTaskStepView(
+            Long id,
+            Long taskId,
+            String stepKey,
+            String title,
+            String agentRole,
+            int priority,
+            List<String> dependsOn,
+            String conflictKey,
+            String modelPolicyKey,
+            String assignedProviderCode,
+            String assignedModelName,
+            boolean requiresApproval,
+            Long pendingActionId,
+            String status,
+            int attemptCount,
+            int maxAttempts,
+            int timeoutSeconds,
+            String inputJson,
+            String outputJson,
+            String errorMessage,
+            Instant createdAt,
+            Instant updatedAt
+    ) {}
+
+    public record AgentTaskView(
+            Long id,
+            Long userId,
+            Long conversationId,
+            String turnId,
+            String entryChannel,
+            String goal,
+            String intentType,
+            String executionMode,
+            String status,
+            int maxSteps,
+            int timeoutSeconds,
+            String planJson,
+            String finalSummary,
+            String errorMessage,
+            Instant createdAt,
+            Instant updatedAt,
+            Instant completedAt,
+            List<AgentTaskStepView> steps
+    ) {}
+
+    public record AgentToolConfigView(
+            Long id,
+            String toolName,
+            String displayName,
+            String description,
+            String riskLevel,
+            boolean enabled,
+            int timeoutSeconds,
+            Long updatedByUserId,
+            Instant createdAt,
+            Instant updatedAt
+    ) {}
+
+    public record AgentToolUpdateRequest(
+            @Size(max = 80, message = "工具显示名称长度不能超过 80 个字符")
+            String displayName,
+            @Size(max = 255, message = "工具描述长度不能超过 255 个字符")
+            String description,
+            @Size(max = 24, message = "工具风险等级长度不能超过 24 个字符")
+            String riskLevel,
+            Boolean enabled,
+            Integer timeoutSeconds
+    ) {}
 }

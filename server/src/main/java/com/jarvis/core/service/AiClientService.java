@@ -199,7 +199,30 @@ public class AiClientService {
         return postRagJson("/v1/rag/search", payload, Duration.ofSeconds(30));
     }
 
+    /**
+     * 调用 ai-service Agent 意图识别接口。
+     */
+    public Map<String, Object> agentIntent(Map<String, Object> payload) {
+        return postInternalJson("/v1/agent/intent", payload, Duration.ofSeconds(30), "Agent 意图识别");
+    }
+
+    /**
+     * 调用 ai-service Agent DAG 规划接口。
+     */
+    public Map<String, Object> agentPlan(Map<String, Object> payload) {
+        return postInternalJson("/v1/agent/plan", payload, Duration.ofSeconds(60), "Agent 任务规划");
+    }
+
     private Map<String, Object> postRagJson(String path, Map<String, Object> payload, Duration timeout) {
+        return postInternalJson(path, payload, timeout, "文档/RAG");
+    }
+
+    private Map<String, Object> postInternalJson(
+            String path,
+            Map<String, Object> payload,
+            Duration timeout,
+            String domainLabel
+    ) {
         try {
             String json = objectMapper.writeValueAsString(payload != null ? payload : Map.of());
             HttpRequest req = baseRequest(path, timeout)
@@ -220,23 +243,25 @@ public class AiClientService {
                 if (status == 401 || status == 403) {
                     message = detail.isEmpty() ? "AI 服务内部鉴权失败" : "AI 服务内部鉴权失败：" + detail;
                 } else {
-                    message = detail.isEmpty() ? ("文档/RAG 请求被拒绝 (HTTP " + status + ")") : "文档/RAG 处理失败：" + detail;
+                    message = detail.isEmpty()
+                            ? (domainLabel + "请求被拒绝 (HTTP " + status + ")")
+                            : domainLabel + "处理失败：" + detail;
                 }
                 throw new ResponseStatusException(HttpStatusCode.valueOf(status), message);
             }
             throw new IllegalStateException(
-                    "AI 服务 RAG 接口返回 HTTP " + status + (detail.isEmpty() ? "" : "：" + detail)
+                    "AI 服务" + domainLabel + "接口返回 HTTP " + status + (detail.isEmpty() ? "" : "：" + detail)
             );
         } catch (ResponseStatusException e) {
             throw e;
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
-            throw new IllegalStateException("AI 服务 RAG 请求被中断", e);
+            throw new IllegalStateException("AI 服务" + domainLabel + "请求被中断", e);
         } catch (Exception e) {
             if (e instanceof IllegalStateException ise) {
                 throw ise;
             }
-            throw new IllegalStateException("AI 服务 RAG 接口调用异常：" + AiErrorMessageResolver.resolveMessage(e), e);
+            throw new IllegalStateException("AI 服务" + domainLabel + "接口调用异常：" + AiErrorMessageResolver.resolveMessage(e), e);
         }
     }
 

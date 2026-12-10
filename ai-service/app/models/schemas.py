@@ -17,7 +17,14 @@ class ToolCallRecord(BaseModel):
     tool_name: str
     risk_level: Literal["LOW", "SENSITIVE"]
     arguments: dict[str, Any] = Field(default_factory=dict)
-    status: Literal["EXECUTED", "REQUIRES_CONFIRMATION", "REJECTED"]
+    status: Literal[
+        "EXECUTED",
+        "REQUIRES_CONFIRMATION",
+        "REJECTED",
+        "DISABLED",
+        "LOOP_BLOCKED",
+        "TIMEOUT",
+    ]
     result_summary: str
 
 
@@ -110,6 +117,10 @@ class ChatRequest(BaseModel):
     require_tools: Optional[bool] = None
     max_retries: Optional[int] = None
     route_reason: Optional[str] = None
+    allowed_kb_ids: list[int] = Field(default_factory=list)
+    kb_names: dict[str | int, str] = Field(default_factory=dict)
+    tool_configs: list[dict[str, Any]] = Field(default_factory=list)
+    project_tasks_summary: list[dict[str, Any]] = Field(default_factory=list)
 
 
 class ChatResponse(BaseModel):
@@ -257,3 +268,61 @@ class RagSearchResponse(BaseModel):
     query: str
     citations: list[RagCitation]
     wrapped_context: str
+
+
+class AgentIntentRequest(BaseModel):
+    """Request payload for classifying user goal into FAST or DAG mode."""
+
+    goal: str
+    messages: list[ChatMessage | dict[str, Any]] = Field(default_factory=list)
+    allowed_kb_ids: list[int] = Field(default_factory=list)
+    force_mode: Optional[str] = None
+
+
+class AgentIntentResponse(BaseModel):
+    """Intent classification result driving FAST vs DAG execution routing."""
+
+    intent_type: Literal["GENERAL_CHAT", "TOOL_SINGLE", "KNOWLEDGE_QA", "COMPLEX_DAG"]
+    execution_mode: Literal["FAST", "DAG"]
+    confidence: float
+    reason: str
+
+
+class AgentDagStepSpec(BaseModel):
+    """Single validated node specification inside an Agent execution DAG."""
+
+    step_key: str
+    title: str
+    agent_role: str
+    priority: int = 100
+    depends_on: list[str] = Field(default_factory=list)
+    conflict_key: Optional[str] = None
+    model_policy_key: str = "chat_default"
+    requires_approval: bool = False
+    max_attempts: int = 2
+    timeout_seconds: int = 45
+    tool_hints: list[str] = Field(default_factory=list)
+    input_payload: dict[str, Any] = Field(default_factory=dict)
+
+
+class AgentPlanRequest(BaseModel):
+    """Request payload for generating and validating a multi-step Agent DAG."""
+
+    user_id: int = 0
+    username: str = "anonymous"
+    goal: str
+    max_steps: int = 12
+    allowed_kb_ids: list[int] = Field(default_factory=list)
+    tool_configs: list[dict[str, Any]] = Field(default_factory=list)
+    provider_config: Optional[RuntimeProviderConfig] = None
+    messages: list[ChatMessage | dict[str, Any]] = Field(default_factory=list)
+
+
+class AgentPlanResponse(BaseModel):
+    """Generated and topologically validated Agent DAG plan."""
+
+    goal: str
+    intent_type: str
+    execution_mode: str
+    plan_summary: str
+    steps: list[AgentDagStepSpec] = Field(default_factory=list)

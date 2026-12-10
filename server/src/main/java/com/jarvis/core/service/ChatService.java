@@ -52,6 +52,7 @@ public class ChatService {
     private final ObjectMapper objectMapper;
     private final ModelManagementService modelManagementService;
     private final ModelRoutingService modelRoutingService;
+    private final ToolConfigService toolConfigService;
 
     public ChatService(
             ConversationRepository conversationRepository,
@@ -72,6 +73,7 @@ public class ChatService {
                 auditService,
                 aiClientService,
                 objectMapper,
+                null,
                 null,
                 null
         );
@@ -98,6 +100,34 @@ public class ChatService {
                 aiClientService,
                 objectMapper,
                 modelManagementService,
+                null,
+                null
+        );
+    }
+
+    public ChatService(
+            ConversationRepository conversationRepository,
+            ChatMessageRepository messageRepository,
+            MemoryItemRepository memoryRepository,
+            TodoItemRepository todoRepository,
+            PendingActionRepository pendingActionRepository,
+            AuditService auditService,
+            AiClientService aiClientService,
+            ObjectMapper objectMapper,
+            ModelManagementService modelManagementService,
+            ModelRoutingService modelRoutingService
+    ) {
+        this(
+                conversationRepository,
+                messageRepository,
+                memoryRepository,
+                todoRepository,
+                pendingActionRepository,
+                auditService,
+                aiClientService,
+                objectMapper,
+                modelManagementService,
+                modelRoutingService,
                 null
         );
     }
@@ -113,7 +143,8 @@ public class ChatService {
             AiClientService aiClientService,
             ObjectMapper objectMapper,
             ModelManagementService modelManagementService,
-            ModelRoutingService modelRoutingService
+            ModelRoutingService modelRoutingService,
+            ToolConfigService toolConfigService
     ) {
         this.conversationRepository = conversationRepository;
         this.messageRepository = messageRepository;
@@ -125,6 +156,7 @@ public class ChatService {
         this.objectMapper = objectMapper;
         this.modelManagementService = modelManagementService;
         this.modelRoutingService = modelRoutingService;
+        this.toolConfigService = toolConfigService;
     }
 
     public List<Conversation> listConversations(Long userId) {
@@ -355,6 +387,10 @@ public class ChatService {
                     payload.put("model", providerConfig.get("model_name"));
                 }
             });
+        }
+
+        if (toolConfigService != null) {
+            payload.put("tool_configs", toolConfigService.buildRuntimeToolConfigs());
         }
 
         return new PreparedChat(conv, payload, effectiveSceneKey, routeReason);
