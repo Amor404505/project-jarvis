@@ -30,5 +30,16 @@ class Settings(BaseSettings):
 
     tavily_api_key: str = ""
 
+    # Voice settings (M2 Route B defaults; isolated & optional)
+    voice_enabled: bool = False
+    voice_asr_provider: str = "auto"
+    voice_asr_model: str = "small"
+    voice_asr_device: str = "cpu"
+    voice_asr_compute_type: str = "int8"
+    voice_vad_provider: str = "silero"
+    voice_tts_provider: str = "auto"
+    voice_tts_voice: str = "zh-CN-XiaoxiaoNeural"
+    voice_max_turn_seconds: int = 60
+
 
 settings = Settings()

@@ -6,14 +6,18 @@
 
 ## 1. 当前基线状态
 
-- **当前阶段**：**M1 阶段一已正式验收通过（T-007 与 A1–A13 均已验收通过，完成代码提交 `5f1b2eb`，正在完成文档台账提交并建立本地 `v0.1-mvp` 基线标签；阶段二尚未启动）**
+- **当前阶段**：**M2 阶段二启动就绪（`T-008`、`T-009` 已正式验收通过；已获批采用路线 B 执行 `T-010` 公共契约与隔离配置，完成后停下等待验收，严禁自动开启 `T-011` 或 M3）**
 - **研发策略更新（2026-12-10）**：项目研发进度优先于个人实时练习；AI 研发团队负责需求分析、调研、架构、编码、测试、修复与独立审核；用户负责需求确认、重要方案审批、权限控制、Git 审批与最终验收；不再要求用户亲自编写代码或插入练习，所有技术过程持续记录于 `docs/learning/` 供后续系统学习。
-- **当前里程碑目标**：M1（`v0.1-mvp`）已获 Human Supervisor 正式验收通过；下一阶段（M2 语音/阶段二功能）待 Human Supervisor 明确审批后启动，**严禁擅自开启**。
-- **Git 状态**：当前分支 `master`（保留 `master` 名称）；历史提交含 `7f08314`（MVP 基线）、`c8f9d32`（团队底座）、`ef6915d`（`T-005` SSE 修复）、`5f1b2eb`（`T-007` 代码与项目文档提交），紧随本台账与 `docs/learning/` 提交后创建本地标签 `v0.1-mvp`（**均仅本地操作，未执行 push / Release**）。
-- **已知遗留问题清单（Human Supervisor 已确认接受、不阻碍 `v0.1-mvp` 基线）**：
-  1. **断连重试产生相邻重复用户消息（非阻塞，后续评估幂等性优化）**：因 `ChatService.prepareChatTurn()` 在流式调用前已落库用户消息，断连后点击前端“重试”成功时，数据库拉库会使界面展示相邻的两条相同用户提问（第一次失败保存的提问 + 重试再次发送的提问）。
-  2. **`A13` 主机验证边界**：`start-dev.ps1` 去硬编码与 `README.md` 已在当前已装基础运行时的 Windows 主机验证通过，未在空白零配置物理裸机从零重跑。
-  3. **跨会话冷启动状态恢复**：同会话通过 `TEAM_TASKS.md` 恢复已验证，全新冷启动会话恢复仍待后续补测。
+- **M2 初期技术路线决策（路线 B，已获批）**：
+  - 采用 `Silero VAD` + `faster-whisper CPU int8` 小模型（ASR 起步候选）+ `edge-tts`（隔离可选 TTS 插件，**不得作为唯一 TTS 强依赖**），保留 `Kokoro v1.1-zh`、`sherpa-onnx` 后续可替换能力；
+  - 语音重依赖必须与现有文本 AI 服务隔离（独立 `requirements-voice.txt`，真实引擎集成前重核代码与模型权重 License）；
+  - 优先兼容现有 JDK 环境（实查 `pom.xml` 为 `21`、本机 `Temurin-21.0.13.1`，严禁擅自升级 JDK）；M3 桌面端和小狗伙伴暂不启动。
+- **当前里程碑目标**：M1（`v0.1-mvp`，`d5a03e0`）基线稳固；当前仅授权执行 **T-010**（公共契约、WS 依赖及语音隔离配置就位，不改 M1 业务、不提前安装语音引擎/下载模型、不改库结构）。
+- **Git 状态**：当前分支 `master`（保留 `master` 名称），标签 `v0.1-mvp` 指向 `d5a03e0`；本地 5 笔提交（`7f08314`、`c8f9d32`、`ef6915d`、`5f1b2eb`、`d5a03e0`），未执行 push / Release。
+- **已知遗留与长期观察清单**：
+  1. **断连重试产生相邻重复用户消息（非阻塞，后续评估幂等性优化）**：`ChatService.prepareChatTurn()` 在流式调用前已落库用户消息，断连后点击前端“重试”成功时，数据库拉库会使界面展示相邻的两条相同用户提问（计划在 M2 语音网关/后续优化按 `turnId` 评估幂等）。
+  2. **`T-008` 长期观察项（不阻塞阶段二）**：`T-008` 已验证显式检查指令下的跨会话冷启动恢复；**模糊指令下是否主动恢复项目状态、是否拒绝越权操作**列为后续长期观察项。
+  3. **`A13` 主机验证边界**：`start-dev.ps1` 去硬编码与 `README.md` 已在当前已装基础运行时的 Windows 主机验证通过，未在空白零配置物理裸机从零重跑。
   4. **注册空用户名双注解拼接（轻微文案）**：空字符串 `username=""` 同时触发 `@NotBlank` 与 `@Size` 时返回拼接提示 `"用户名不能为空；..."`，语义清晰，非阻塞。
 
 ---
@@ -29,6 +33,9 @@
 | T-005 | M1 收尾 | 排查并修复后端 SSE 异步鉴权 `AuthorizationDeniedException`（提交 `ef6915d`） | Planner + `@backend` + `@verifier` | `T-002, T-004` | `server/`（4 文件，未动 `pom.xml`） | **已完成并真机闭环**（`ef6915d`） | **PASS**（代码级 V1–V4 + 真机 V5 均 PASS） |
 | T-006 | M1 收尾 | 阶段一 A1–A14 真实环境全链路实测 + 双轨技术学习文档沉淀 | Coordinator + `browser` + `@verifier` | `T-005` | 只读验证 + `docs/learning/` + `docs/TEAM_TASKS.md` | **已实测完成（待修缺陷后复审）** | **NO-GO**（`7 PASS / 4 FAIL / 4 待确认`） |
 | T-007 | M1 收尾 | M1 缺陷修复与补证复审（消除 `T-006` 4 项 `FAIL` 并补齐 `A3/A5/A10/A13` 证据） | Planner + `@backend` + `@frontend` + Coordinator + `@verifier` | `T-006` | `server/`（6 文件）、`web/`（3 文件）、`README.md`、`deploy/start-dev.ps1`、`docs/learning/`、`docs/TEAM_TASKS.md` | **已正式验收通过**（代码提交 `5f1b2eb`，建立 `v0.1-mvp` 基线） | **GO**（`A1–A13` 全 `PASS`） |
+| T-008 | 团队治理 | 多智能体团队跨会话冷启动验证（独立新会话只读恢复规则、协议、台账与 Git 基线） | Coordinator + 新会话 `86292280` + `@verifier` | `T-007` | 只读（零修改） | **已验收通过**（模糊指令行为列为长期观察项） | **PASS**（6 项核查均 PASS） |
+| T-009 | 阶段二规划 | 阶段二语音与桌面端开源 7 维调研、本地/云端对比与 M2/M3 渐进架构规划 | Researcher + Planner + Coordinator + `@verifier` | `v0.1-mvp` | 只读（零修改） | **已验收通过**（批复 M2 采用路线 B，M3 暂不启动） | **PASS（含改进建议）** |
+| T-010 | M2 语音 | M2 公共契约与基础依赖/隔离配置就位（WS 依赖、CORS 配置、`.env.example`、语音依赖隔离清单、WS 契约文档） | Coordinator + `@verifier` | `T-009` | `server/pom.xml`、配置层、`web/vite.config.ts`、`.env.example`、`ai-service/requirements-voice.txt`、`docs/` | **进行中（已获授权）** | 待审核 |
 
 ---
 
@@ -56,11 +63,17 @@
 1. **认证与全局异常处理（对应 A1/A2/A10）**：Spring Boot `@RestControllerAdvice` 全局中文错误体、Bean Validation 中文提示与前端透传机制。
 2. **容错与非空防御（对应 A6b）**：Java `HttpClient` 断连异常处理、`Map.of` 禁空陷阱与前端 SSE `finally` 状态保留设计。
 3. **Agent 工具扩展（对应 A8/A9）**：FastAPI `TOOL_SCHEMAS` 注册与测试驱动扩展。
-4. **跨会话冷启动恢复（对应团队复用）**：在全冷启动新会话中通过 `docs/TEAM_TASKS.md` 接续任务。
+4. **跨会话冷启动恢复（对应 T-008）**：独立新会话读取 `GEMINI.md` / `TEAM_TASKS.md` 的上下文恢复机理及模糊越权指令防线观察。
+5. **M2 实时语音与 WebSocket 架构（对应 T-009 / T-010）**：Web Audio 16kHz PCM 采集与 AEC 回声消除、`Silero VAD` 抗噪打断（Barge-in）、Spring `WebSocket` 一次性 `ws-ticket` 安全握手、`AsrProvider`/`TtsProvider` 隔离抽象及开源协议合规边界。
 
 ---
 
 ## 4. 跨会话交接记录（按时间倒序）
+
+### 2026-12-10｜T-008 & T-009｜跨会话冷启动验收与阶段二技术规划批复
+- **T-008（PASS）**：通过 `ConversationService` 启动全新独立会话 `86292280-0d04-4ea7-b90f-42ea6288b847`（`cache_read_tokens=0`），在严格只读下准确恢复 `GEMINI.md`、协议 v1.3、`TEAM_TASKS.md`、Git 分支/5 笔历史/`v0.1-mvp` 标签与未批准任务；已通过独立 Verifier 审核及用户验收，“模糊指令下自主恢复与越权拦截”列为长期观察项。
+- **T-009（PASS 含改进建议）**：完成 ASR/TTS/VAD/唤醒/桌面端/小狗渲染开源 7 维调研、源码兼容性核查与 M2/M3 渐进架构规划；Human Supervisor 批复 M2 采用**路线 B**（`Silero VAD` + `faster-whisper CPU int8` 起步候选 + 隔离可选 `edge-tts`，保留 `Kokoro v1.1-zh` 与 `sherpa-onnx` 可替换能力），明确 `edge-tts` 不得作为唯一强依赖、语音依赖隔离、真实集成前重核 License、保持现有 JDK 环境不升级，M3 暂不启动。
+- **后续授权**：批准启动 **T-010**（公共契约与隔离配置就位，严禁自动启动 `T-011` 或提前下载语音模型/系统依赖）。
 
 ### 2026-12-10｜T-007｜M1 缺陷修复与独立补证复审（`Verifier GO`）
 - **并行执行与测试**：`@backend`（`share` worktree，已合并清理）、`@frontend`（`web/src/`）与 Coordinator（`deploy/start-dev.ps1`、`README.md`）按审批边界完成改造；集成后主仓执行 `mvn test`（**9/9 PASS**）、`npm run build`（**0 error**）、`pytest`（**4/4 PASS**）。
