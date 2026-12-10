@@ -16,6 +16,14 @@ from app.models.schemas import (
     ModelTestRequest,
     ModelTestResponse,
     ProviderInfo,
+    RagDeleteRequest,
+    RagDeleteResponse,
+    RagIndexRequest,
+    RagIndexResponse,
+    RagParseChunkRequest,
+    RagParseChunkResponse,
+    RagSearchRequest,
+    RagSearchResponse,
     RuntimeProviderConfig,
 )
 from app.orchestrator import (
@@ -25,6 +33,7 @@ from app.orchestrator import (
     stream_chat_voice,
 )
 from app.providers.router import model_router
+from app.rag import parse_and_chunk_document, rag_store, wrap_untrusted_knowledge_context
 from app.voice.router import voice_router
 
 app = FastAPI(
@@ -111,6 +120,78 @@ async def chat_stream(
             "X-Accel-Buffering": "no",
         },
     )
+
+
+@app.post("/v1/rag/parse-chunk", response_model=RagParseChunkResponse)
+async def rag_parse_chunk(
+    req: RagParseChunkRequest,
+    x_internal_token: str | None = Header(default=None),
+) -> RagParseChunkResponse:
+    _verify_internal_token(x_internal_token)
+    try:
+        return await asyncio.to_thread(
+            parse_and_chunk_document,
+            req.kb_id,
+            req.doc_id,
+            req.filename,
+            req.content_base64,
+            req.chunk_size,
+            req.chunk_overlap,
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    except Exception as exc:
+        raise HTTPException(status_code=500, detail=f"文档解析失败：{exc}") from exc
+
+
+@app.post("/v1/rag/index", response_model=RagIndexResponse)
+async def rag_index(
+    req: RagIndexRequest,
+    x_internal_token: str | None = Header(default=None),
+) -> RagIndexResponse:
+    _verify_internal_token(x_internal_token)
+    try:
+        return await rag_store.index_chunks(req)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    except Exception as exc:
+        raise HTTPException(status_code=502, detail=f"知识库向量索引失败：{exc}") from exc
+
+
+@app.post("/v1/rag/delete", response_model=RagDeleteResponse)
+async def rag_delete(
+    req: RagDeleteRequest,
+    x_internal_token: str | None = Header(default=None),
+) -> RagDeleteResponse:
+    _verify_internal_token(x_internal_token)
+    try:
+        return await asyncio.to_thread(rag_store.delete_chunks, req)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    except Exception as exc:
+        raise HTTPException(status_code=500, detail=f"知识库向量删除失败：{exc}") from exc
+
+
+@app.post("/v1/rag/search", response_model=RagSearchResponse)
+async def rag_search(
+    req: RagSearchRequest,
+    x_internal_token: str | None = Header(default=None),
+) -> RagSearchResponse:
+    _verify_internal_token(x_internal_token)
+    try:
+        if not req.kb_ids:
+            return RagSearchResponse(query=req.query, citations=[], wrapped_context="")
+        citations = await rag_store.search(req)
+        wrapped = wrap_untrusted_knowledge_context(citations)
+        return RagSearchResponse(
+            query=req.query,
+            citations=citations,
+            wrapped_context=wrapped,
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    except Exception as exc:
+        raise HTTPException(status_code=502, detail=f"知识库混合检索失败：{exc}") from exc
 
 
 MAX_SEEN_TURN_IDS = 1000

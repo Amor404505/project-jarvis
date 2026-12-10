@@ -23,6 +23,7 @@ build/
 
 # Logs & local data
 logs/
+data/
 *.log
 *.db
 *.sqlite3

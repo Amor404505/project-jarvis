@@ -5,7 +5,9 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import com.jarvis.core.config.JarvisProperties;
 import com.jarvis.core.dto.ApiDtos.AiChatResponse;
 import com.jarvis.core.exception.AiErrorMessageResolver;
+import org.springframework.http.HttpStatusCode;
 import org.springframework.stereotype.Service;
+import org.springframework.web.server.ResponseStatusException;
 
 import java.io.BufferedReader;
 import java.io.InputStreamReader;
@@ -167,5 +169,96 @@ public class AiClientService {
             unreachable.put("message", AiErrorMessageResolver.resolveMessage(e));
             return unreachable;
         }
+    }
+
+    /**
+     * 调用 ai-service 文档解析与切片接口。
+     */
+    public Map<String, Object> ragParseChunk(Map<String, Object> payload) {
+        return postRagJson("/v1/rag/parse-chunk", payload, Duration.ofSeconds(120));
+    }
+
+    /**
+     * 调用 ai-service 向量索引写入接口。
+     */
+    public Map<String, Object> ragIndex(Map<String, Object> payload) {
+        return postRagJson("/v1/rag/index", payload, Duration.ofSeconds(120));
+    }
+
+    /**
+     * 调用 ai-service 向量删除接口（按文档或按知识库）。
+     */
+    public Map<String, Object> ragDelete(Map<String, Object> payload) {
+        return postRagJson("/v1/rag/delete", payload, Duration.ofSeconds(30));
+    }
+
+    /**
+     * 调用 ai-service 混合检索接口。
+     */
+    public Map<String, Object> ragSearch(Map<String, Object> payload) {
+        return postRagJson("/v1/rag/search", payload, Duration.ofSeconds(30));
+    }
+
+    private Map<String, Object> postRagJson(String path, Map<String, Object> payload, Duration timeout) {
+        try {
+            String json = objectMapper.writeValueAsString(payload != null ? payload : Map.of());
+            HttpRequest req = baseRequest(path, timeout)
+                    .POST(HttpRequest.BodyPublishers.ofString(json, StandardCharsets.UTF_8))
+                    .build();
+            HttpResponse<String> resp = httpClient.send(req, HttpResponse.BodyHandlers.ofString(StandardCharsets.UTF_8));
+            int status = resp.statusCode();
+            String body = resp.body();
+            if (status >= 200 && status < 300) {
+                if (body == null || body.isBlank()) {
+                    return Map.of();
+                }
+                return objectMapper.readValue(body, new TypeReference<>() {});
+            }
+            String detail = extractErrorDetail(body);
+            if (status >= 400 && status < 500) {
+                String message;
+                if (status == 401 || status == 403) {
+                    message = detail.isEmpty() ? "AI 服务内部鉴权失败" : "AI 服务内部鉴权失败：" + detail;
+                } else {
+                    message = detail.isEmpty() ? ("文档/RAG 请求被拒绝 (HTTP " + status + ")") : "文档/RAG 处理失败：" + detail;
+                }
+                throw new ResponseStatusException(HttpStatusCode.valueOf(status), message);
+            }
+            throw new IllegalStateException(
+                    "AI 服务 RAG 接口返回 HTTP " + status + (detail.isEmpty() ? "" : "：" + detail)
+            );
+        } catch (ResponseStatusException e) {
+            throw e;
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            throw new IllegalStateException("AI 服务 RAG 请求被中断", e);
+        } catch (Exception e) {
+            if (e instanceof IllegalStateException ise) {
+                throw ise;
+            }
+            throw new IllegalStateException("AI 服务 RAG 接口调用异常：" + AiErrorMessageResolver.resolveMessage(e), e);
+        }
+    }
+
+    private String extractErrorDetail(String body) {
+        if (body == null || body.isBlank()) {
+            return "";
+        }
+        String trimmed = body.trim();
+        try {
+            Map<String, Object> map = objectMapper.readValue(trimmed, new TypeReference<>() {});
+            for (String key : List.of("detail", "message", "error")) {
+                Object val = map.get(key);
+                if (val != null) {
+                    String s = String.valueOf(val).trim();
+                    if (!s.isEmpty()) {
+                        return s.length() > 300 ? s.substring(0, 300) : s;
+                    }
+                }
+            }
+        } catch (Exception ignored) {
+            // 非 JSON 错误体直接截断原文
+        }
+        return trimmed.length() > 300 ? trimmed.substring(0, 300) : trimmed;
     }
 }

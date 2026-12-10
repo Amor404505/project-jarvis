@@ -49,9 +49,9 @@
 | T-016 | M3 桌面伙伴 | **预留编号（M3 桌面悬浮小狗伙伴）**：基于用户提供真实小狗照片的自然动作状态机与桌面协同 | — | `T-015` | 未来 `desktop/` | **预留（未启动，严禁覆盖）** | — |
 | T-017 | M2.5 核心 | **基础调研、增量迁移与跨端契约**：开源评估归档（`qdrant-client`/`pypdf`/`python-docx`）、MySQL 8.4 增量 10 表迁移/回滚验证、隔离依赖 `requirements-rag.txt`、冻结 `M2.5-agent-models-rag-contract.md` | Coordinator + `@verifier` | `T-013-P3` | `docs/`、`ai-service/requirements-rag.txt`、`docs/db/` | **已验收通过并提交**（`976324b`） | **GO（5 PASS / 1 Gate 核验后放行）** |
 | T-018 | M2.5 多模型 | **批次 D：多模型统一抽象、Provider 适配与后端安全托管**：`ModelCapabilities`、DeepSeek/OpenAI/Ollama 强化、API Key AES-GCM 加密与脱敏、模型 CRUD 与测活 API | `@backend` + `@ai` + `@verifier` | `T-017` | `server/`、`ai-service/` | **已验收通过并提交**（`681cdf0`） | **GO（6 PASS / 0 FAIL）** |
-| T-019 | M2.5 多模型 | **批次 E：可解释智能路由、有限降级与 Token 使用统计**：按场景/能力/优先级选择模型、最多 1 次受限降级、`model_usage_logs` 落库与查询 API | `@backend` + `@ai` + `@verifier` | `T-018` | `server/`、`ai-service/` | **已完成并验收通过（准备本地提交）** | **GO（复审 4/4 PASS / 0 FAIL）** |
-| T-020 | M2.5 知识库 | **批次 F：知识库、文档解析与 RAG 混合检索**：PDF/DOCX/TXT/MD 安全解析、路径穿越防护、用户+KB 隔离、Qdrant+BM25 混合检索、来源引用与防 Prompt 注入护栏 | `@backend` + `@ai` + `@verifier` | `T-017` | `server/`、`ai-service/` | **待启动（下一任务）** | — |
-| T-021 | M2.5 Agent核心 | **批次 A+C：Agent 核心引擎、意图分流、DAG 规划与统一工具安全**：`FAST`/`COMPLEX_DAG` 分流、DAG 依赖/冲突/审批识别、暂停/恢复/取消/重试、工具注册表与循环/步数保护 | `@backend` + `@ai` + `@verifier` | `T-018, T-019, T-020` | `server/`、`ai-service/` | **待启动** | — |
+| T-019 | M2.5 多模型 | **批次 E：可解释智能路由、有限降级与 Token 使用统计**：按场景/能力/优先级选择模型、最多 1 次受限降级、`model_usage_logs` 落库与查询 API | `@backend` + `@ai` + `@verifier` | `T-018` | `server/`、`ai-service/` | **已验收通过并提交**（`d8fcc06`） | **GO（复审 4/4 PASS / 0 FAIL）** |
+| T-020 | M2.5 知识库 | **批次 F：知识库、文档解析与 RAG 混合检索**：PDF/DOCX/TXT/MD 安全解析、路径穿越防护、用户+KB 隔离、Qdrant+BM25 混合检索、来源引用与防 Prompt 注入护栏 | `@backend` + `@ai` + `@verifier` | `T-017` | `server/`、`ai-service/` | **已完成并验收通过（准备本地提交）** | **GO（8/8 PASS / 0 FAIL）** |
+| T-021 | M2.5 Agent核心 | **批次 A+C：Agent 核心引擎、意图分流、DAG 规划与统一工具安全**：`FAST`/`COMPLEX_DAG` 分流、DAG 依赖/冲突/审批识别、暂停/恢复/取消/重试、工具注册表与循环/步数保护 | `@backend` + `@ai` + `@verifier` | `T-018, T-019, T-020` | `server/`、`ai-service/` | **待启动（下一任务）** | — |
 | T-022 | M2.5 多Agent | **批次 B：多 Agent 运行时动态调度、分层记忆与引擎整合**：`Planner/Researcher/Executor/Verifier/Coordinator` 运行时协作、四层记忆隔离与过期冲突更新、文字+语音入口统一 | `@backend` + `@ai` + `@verifier` | `T-021` | `server/`、`ai-service/` | **待启动** | — |
 | T-023 | M2.5 前端 | **批次 G：Web 统一工作流、多模型与知识库管理界面**：模型管理与测活页、知识库管理与检索调试页、统一对话页 DAG 进展/审批与引用角标及 `browser` 实测 | `@frontend` + `browser` + `@verifier` | `T-018, T-019, T-020, T-022` | `web/` | **待启动** | — |
 | T-024 | M2.5 整体验收 | **批次 H：全链路集成回归、安全测试与总验收**：M1 SSE + M2 语音 WS + 多模型 + RAG + 多 Agent 联合实测、`docs/learning/` 沉淀与独立 Verifier 总验收 | Coordinator + `@verifier` | `T-023` | 测试、`docs/learning/`、`docs/TEAM_TASKS.md` | **待启动** | — |
@@ -89,6 +89,12 @@
 ---
 
 ## 4. 跨会话交接记录（按时间倒序）
+
+### 2026-12-10｜T-020｜知识库管理、安全文档解析与 Qdrant+BM25 混合检索验收通过（`Verifier GO`）
+- **核心交付**：
+  - `ai-service`：新增 `app/rag/`（`parser.py` 原生 `pypdf`+`python-docx`+UTF-8/GB18030 多格式解析与按段/句重叠分块、`pdfplumber` 仅可选 try-import；`embeddings.py` 离线 256 维哈希向量 `LocalHybridEmbeddingProvider` 与 `OpenAICompatEmbeddingProvider`；`retriever.py` 懒加载 `QdrantHybridStore` + 中英文 Okapi BM25 融合检索与 `<untrusted_knowledge_context>` HTML 转义防注入封装），在 `main.py` 挂载受 `X-Internal-Token` 保护的 `/v1/rag/{parse-chunk,index,delete,search}`，未改动 M1/M2 对话及语音逻辑。
+  - `server`：落地与 `V20261210_01` 一致的 `KnowledgeBaseEntity` / `KnowledgeDocumentEntity` / `KnowledgeChunkEntity`、仓库、`AiClientService` RAG 内部调用、`KnowledgeService`（文件名正则清洗 + `..`/分隔符拒绝 + 规范路径前缀校验 + SHA-256 + 独立事务状态更新 + `ownerUserId` 强隔离与可复用多库检索）及 `KnowledgeController`（`/api/knowledge/**` 8 个端点）；同步更新 `.gitignore` 忽略 `data/`、`.env.example` 与 `application.yml` Multipart 上限。
+- **验收与非阻塞观察**：独立只读 Verifier 复审 **V1–V8 全数 PASS（`GO`）**，`ai-service pytest 43/43`、`server mvn test 29/29`、`web npm run build 0 error`、`git diff --check` 通过。非阻塞记录：`openai_compat` Embedding 运行态配置注入待后续按需开启（默认 `local_hybrid` 完整可用）。
 
 ### 2026-12-10｜T-019｜可解释智能路由、受限单步降级与 Token 用量统计验收通过（`Verifier GO`）
 - **核心交付**：

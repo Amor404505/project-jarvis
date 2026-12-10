@@ -145,3 +145,115 @@ class HealthResponse(BaseModel):
     status: str
     active_provider: str
     active_model: str
+
+
+class RagChunkInput(BaseModel):
+    """Chunk payload submitted for RAG vector indexing."""
+
+    chunk_index: int
+    content: str
+    char_len: int = 0
+    metadata: dict[str, Any] = Field(default_factory=dict)
+
+
+class RagParsedChunk(BaseModel):
+    """Single parsed and chunked document segment."""
+
+    chunk_index: int
+    content: str
+    char_len: int
+    metadata: dict[str, Any] = Field(default_factory=dict)
+
+
+class RagParseChunkRequest(BaseModel):
+    """Request to decode, parse, and chunk a document."""
+
+    kb_id: int
+    doc_id: int
+    filename: str
+    content_base64: str
+    chunk_size: Optional[int] = None
+    chunk_overlap: Optional[int] = None
+
+
+class RagParseChunkResponse(BaseModel):
+    """Response containing parsed and chunked document segments."""
+
+    kb_id: int
+    doc_id: int
+    filename: str
+    file_ext: str
+    chunk_count: int
+    chunks: list[RagParsedChunk]
+
+
+class RagIndexRequest(BaseModel):
+    """Request to embed and upsert chunks into the RAG hybrid store."""
+
+    kb_id: int
+    doc_id: int
+    owner_user_id: int
+    kb_name: str = ""
+    filename: str = ""
+    embedding_provider: str = "local_hybrid"
+    embedding_model: str = "hybrid-bm25-v1"
+    embedding_config: Optional[RuntimeProviderConfig | dict[str, Any]] = None
+    chunks: list[RagChunkInput] = Field(default_factory=list)
+
+
+class RagIndexResponse(BaseModel):
+    """Response summarizing indexed chunk count and embedding provider."""
+
+    ok: bool
+    kb_id: int
+    doc_id: int
+    indexed_count: int
+    embedding_provider: str
+    embedding_model: str
+
+
+class RagDeleteRequest(BaseModel):
+    """Request to delete indexed chunks for a knowledge base or document."""
+
+    kb_id: int
+    owner_user_id: int
+    doc_id: Optional[int] = None
+
+
+class RagDeleteResponse(BaseModel):
+    """Response summarizing deleted vector count."""
+
+    ok: bool
+    deleted_count: int
+
+
+class RagCitation(BaseModel):
+    """Matched knowledge chunk citation with normalized relevance score."""
+
+    kb_id: int
+    kb_name: str
+    doc_id: int
+    filename: str
+    chunk_index: int
+    score: float
+    snippet: str
+
+
+class RagSearchRequest(BaseModel):
+    """Scoped hybrid RAG search request."""
+
+    query: str
+    owner_user_id: int
+    kb_ids: list[int] = Field(default_factory=list)
+    top_k: int = 5
+    score_threshold: float = 0.05
+    embedding_config: Optional[RuntimeProviderConfig | dict[str, Any]] = None
+    kb_names: dict[str | int, str] = Field(default_factory=dict)
+
+
+class RagSearchResponse(BaseModel):
+    """Scoped hybrid RAG search response with untrusted-context wrapper."""
+
+    query: str
+    citations: list[RagCitation]
+    wrapped_context: str

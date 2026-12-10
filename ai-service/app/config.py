@@ -46,5 +46,11 @@ class Settings(BaseSettings):
     voice_tts_timeout_seconds: float = 15.0
     voice_max_turn_seconds: int = 60
 
+    # Knowledge Base & RAG settings (T-020)
+    rag_qdrant_path: str = "data/qdrant"
+    rag_chunk_size: int = 500
+    rag_chunk_overlap: int = 80
+    rag_default_top_k: int = 5
+
 
 settings = Settings()

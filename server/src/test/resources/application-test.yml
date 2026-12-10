@@ -16,3 +16,4 @@ jarvis:
   secret-encryption-key: test-aes-gcm-secret-encryption-key-32b
   ai-service-url: http://127.0.0.1:8001
   ai-internal-token: test-token
+  kb-storage-dir: target/test-kb

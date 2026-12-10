@@ -299,4 +299,69 @@ public final class ApiDtos {
             List<ModelUsageBreakdownView> byModel,
             List<ModelUsageLogView> recentLogs
     ) {}
+
+    public record KnowledgeBaseCreateRequest(
+            @NotBlank(message = "知识库名称不能为空")
+            @Size(max = 80, message = "知识库名称长度不能超过 80 个字符")
+            String name,
+            @Size(max = 255, message = "知识库描述长度不能超过 255 个字符")
+            String description,
+            @Size(max = 24, message = "知识库作用域长度不能超过 24 个字符")
+            String scopeType,
+            @Size(max = 32, message = "向量模型提供商长度不能超过 32 个字符")
+            String embeddingProvider,
+            @Size(max = 96, message = "向量模型名称长度不能超过 96 个字符")
+            String embeddingModel
+    ) {}
+
+    public record KnowledgeBaseView(
+            Long id,
+            String scopeType,
+            String name,
+            String description,
+            String embeddingProvider,
+            String embeddingModel,
+            long documentCount,
+            long totalChunks,
+            Instant createdAt,
+            Instant updatedAt
+    ) {}
+
+    public record KnowledgeDocumentView(
+            Long id,
+            Long kbId,
+            String filename,
+            String fileExt,
+            long fileSize,
+            String sha256,
+            String status,
+            int chunkCount,
+            String errorMessage,
+            Instant createdAt,
+            Instant updatedAt
+    ) {}
+
+    public record KnowledgeSearchRequest(
+            @NotBlank(message = "检索问题不能为空")
+            @Size(max = 1000, message = "检索问题长度不能超过 1000 个字符")
+            String query,
+            Integer topK,
+            Double scoreThreshold
+    ) {}
+
+    public record KnowledgeCitationView(
+            Long kbId,
+            String kbName,
+            Long docId,
+            String filename,
+            int chunkIndex,
+            double score,
+            String snippet
+    ) {}
+
+    public record KnowledgeSearchResponse(
+            String query,
+            List<KnowledgeCitationView> citations,
+            String wrappedContext
+    ) {}
 }
