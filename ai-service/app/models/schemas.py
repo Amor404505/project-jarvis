@@ -105,6 +105,11 @@ class ChatRequest(BaseModel):
     model: Optional[str] = None
     provider_config: Optional[RuntimeProviderConfig] = None
     temperature: Optional[float] = None
+    scene_key: Optional[str] = None
+    fallback_provider_config: Optional[RuntimeProviderConfig] = None
+    require_tools: Optional[bool] = None
+    max_retries: Optional[int] = None
+    route_reason: Optional[str] = None
 
 
 class ChatResponse(BaseModel):
@@ -117,6 +122,9 @@ class ChatResponse(BaseModel):
     side_effects: list[SideEffectAction] = Field(default_factory=list)
     pending_confirmations: list[PendingConfirmation] = Field(default_factory=list)
     usage: TokenUsage = Field(default_factory=TokenUsage)
+    route_reason: str = ""
+    fallback_used: bool = False
+    latency_ms: int = 0
 
 
 class ProviderInfo(BaseModel):

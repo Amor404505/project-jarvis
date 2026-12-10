@@ -391,6 +391,10 @@ public class ModelManagementService {
             return Optional.empty();
         }
 
+        return Optional.of(buildRuntimePayload(target));
+    }
+
+    public Map<String, Object> buildRuntimePayload(ModelProviderEntity target) {
         Map<String, Object> config = new LinkedHashMap<>();
         config.put("id", target.getId());
         config.put("provider_code", target.getProviderCode());
@@ -407,7 +411,7 @@ public class ModelManagementService {
             config.put("max_tokens", target.getMaxTokens());
         }
         config.put("capabilities", buildCapabilitiesMap(target));
-        return Optional.of(config);
+        return config;
     }
 
     private static Map<String, Object> buildCapabilitiesMap(ModelProviderEntity entity) {

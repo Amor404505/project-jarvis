@@ -175,9 +175,12 @@ public class VoiceWebSocketHandler extends AbstractWebSocketHandler {
             return;
         }
 
+        String requestedProvider = payload.hasNonNull("provider")
+                ? payload.get("provider").asText(null)
+                : null;
         PreparedVoiceContext context;
         try {
-            context = chatService.loadVoiceContext(clientSession.user(), requestedConvId);
+            context = chatService.loadVoiceContext(clientSession.user(), requestedConvId, requestedProvider);
         } catch (ResponseStatusException ex) {
             String reason = ex.getReason() != null && !ex.getReason().isBlank() ? ex.getReason() : "加载会话上下文失败";
             sendErrorToClient(clientSession, turnId, reason);
@@ -189,7 +192,7 @@ public class VoiceWebSocketHandler extends AbstractWebSocketHandler {
             return;
         }
 
-        if (!clientSession.registerTurn(turnId, requestedConvId)) {
+        if (!clientSession.registerTurn(turnId, requestedConvId, context.routeParams())) {
             sendErrorToClient(clientSession, turnId, "重复的 turnId 请求，已忽略");
             return;
         }
@@ -207,7 +210,31 @@ public class VoiceWebSocketHandler extends AbstractWebSocketHandler {
             }
         }
 
-        // 强制由服务端注入可信用户身份与上下文，覆盖/剥离任何客户端伪造字段
+        // 强制由服务端注入可信用户身份、场景路由配置与上下文，覆盖/剥离任何客户端伪造字段
+        Map<String, Object> routeParams = context.routeParams();
+        if (routeParams != null && !routeParams.isEmpty()) {
+            for (String routeField : List.of(
+                    "scene_key",
+                    "route_reason",
+                    "max_retries",
+                    "require_tools",
+                    "provider_config",
+                    "fallback_provider_config"
+            )) {
+                Object val = routeParams.get(routeField);
+                if (val != null) {
+                    forward.set(routeField, objectMapper.valueToTree(val));
+                }
+            }
+            if ((!forward.hasNonNull("provider") || forward.get("provider").asText("").isBlank())
+                    && routeParams.get("provider") != null) {
+                forward.put("provider", String.valueOf(routeParams.get("provider")));
+            }
+            if ((!forward.hasNonNull("model") || forward.get("model").asText("").isBlank())
+                    && routeParams.get("model") != null) {
+                forward.put("model", String.valueOf(routeParams.get("model")));
+            }
+        }
         forward.put("user_id", clientSession.user().userId());
         forward.put("username", clientSession.user().username());
         forward.put("user_role", clientSession.user().role());
@@ -258,8 +285,46 @@ public class VoiceWebSocketHandler extends AbstractWebSocketHandler {
             handleUpstreamDone(clientSession, (ObjectNode) root, turnId);
             return;
         }
+        if ("error".equals(type)) {
+            handleUpstreamError(clientSession, root, turnId);
+            return;
+        }
 
         sendTextToClient(clientSession, text);
+    }
+
+    private void handleUpstreamError(VoiceClientSession clientSession, JsonNode root, String turnId) {
+        String rawMsg = root.path("message").asText("语音处理失败，请稍后重试");
+        Map<String, Object> routeParams = clientSession.getTurnRouteParams(turnId);
+        String safeMsg = scrubMessageSecrets(rawMsg, routeParams);
+
+        BoundConversation bound = clientSession.getBoundConversation(turnId);
+        Long convId = bound != null ? bound.conversationId() : clientSession.getRequestedConversationId(turnId);
+        if (routeParams != null && !routeParams.isEmpty()) {
+            chatService.recordVoiceErrorUsage(clientSession.user(), convId, routeParams, safeMsg);
+        }
+
+        sendErrorToClient(clientSession, turnId, safeMsg);
+    }
+
+    private static String scrubMessageSecrets(String msg, Map<String, Object> routeParams) {
+        if (msg == null || routeParams == null || routeParams.isEmpty()) {
+            return msg;
+        }
+        String scrubbed = msg;
+        for (String key : List.of("provider_config", "fallback_provider_config")) {
+            Object cfgObj = routeParams.get(key);
+            if (cfgObj instanceof Map<?, ?> cfg) {
+                Object apiKeyObj = cfg.get("api_key");
+                if (apiKeyObj != null) {
+                    String apiKey = String.valueOf(apiKeyObj);
+                    if (!apiKey.isBlank() && scrubbed.contains(apiKey)) {
+                        scrubbed = scrubbed.replace(apiKey, "****");
+                    }
+                }
+            }
+        }
+        return scrubbed;
     }
 
     private void handleAsrFinal(VoiceClientSession clientSession, JsonNode root, String turnId) {
@@ -468,6 +533,7 @@ public class VoiceWebSocketHandler extends AbstractWebSocketHandler {
         private final Map<String, Boolean> seenTurnIds = boundedMap();
         private final Map<String, Long> turnRequestedConversationIds = boundedMap();
         private final Map<String, BoundConversation> turnBoundConversations = boundedMap();
+        private final Map<String, Map<String, Object>> turnRouteParams = boundedMap();
 
         private volatile UpstreamSession upstreamSession;
         private volatile String activeTurnId;
@@ -514,15 +580,34 @@ public class VoiceWebSocketHandler extends AbstractWebSocketHandler {
             }
         }
 
-        private boolean registerTurn(String turnId, Long requestedConversationId) {
+        private boolean registerTurn(
+                String turnId,
+                Long requestedConversationId,
+                Map<String, Object> routeParams
+        ) {
             synchronized (stateLock) {
                 if (seenTurnIds.containsKey(turnId)) {
                     return false;
                 }
                 seenTurnIds.put(turnId, Boolean.TRUE);
                 turnRequestedConversationIds.put(turnId, requestedConversationId);
+                if (routeParams != null && !routeParams.isEmpty()) {
+                    turnRouteParams.put(turnId, routeParams);
+                }
                 this.activeTurnId = turnId;
                 return true;
+            }
+        }
+
+        private Map<String, Object> getTurnRouteParams(String turnId) {
+            synchronized (stateLock) {
+                if (turnId != null && !turnId.isEmpty() && turnRouteParams.containsKey(turnId)) {
+                    return turnRouteParams.get(turnId);
+                }
+                if (activeTurnId != null && turnRouteParams.containsKey(activeTurnId)) {
+                    return turnRouteParams.get(activeTurnId);
+                }
+                return null;
             }
         }
 

@@ -36,6 +36,7 @@ class OpenAICompatProvider(ModelProvider):
         self.timeout_seconds = max(1.0, timeout_seconds)
         self.max_retries = max(0, max_retries)
         self.capabilities = capabilities or ModelCapabilities()
+        self.last_stream_usage: dict[str, int] | None = None
 
     def is_configured(self) -> bool:
         if not self.require_api_key:
@@ -192,8 +193,12 @@ class OpenAICompatProvider(ModelProvider):
         model: str | None = None,
         temperature: float | None = None,
         max_tokens: int | None = None,
+        usage_out: dict[str, int] | None = None,
     ) -> AsyncIterator[str]:
         self._validate_ready()
+        self.last_stream_usage = None
+        if usage_out is not None:
+            usage_out.clear()
 
         if not self.capabilities.streaming:
             res = await self.complete(
@@ -203,6 +208,14 @@ class OpenAICompatProvider(ModelProvider):
                 temperature=temperature,
                 max_tokens=max_tokens,
             )
+            parsed_usage = {
+                "prompt_tokens": int(res.prompt_tokens or 0),
+                "completion_tokens": int(res.completion_tokens or 0),
+                "total_tokens": int(res.total_tokens or (res.prompt_tokens + res.completion_tokens)),
+            }
+            self.last_stream_usage = parsed_usage
+            if usage_out is not None:
+                usage_out.update(parsed_usage)
             step = 16
             for i in range(0, len(res.content), step):
                 yield res.content[i : i + step]
@@ -259,13 +272,45 @@ class OpenAICompatProvider(ModelProvider):
                                 break
                             try:
                                 chunk = json.loads(raw)
-                                delta = chunk["choices"][0].get("delta", {})
-                                text = delta.get("content")
-                                if text:
-                                    emitted_any = True
-                                    yield text
-                            except (json.JSONDecodeError, KeyError, IndexError):
+                            except json.JSONDecodeError:
                                 continue
+                            if not isinstance(chunk, dict):
+                                continue
+
+                            usage = chunk.get("usage")
+                            if isinstance(usage, dict):
+                                prompt_tokens = int(usage.get("prompt_tokens") or 0)
+                                completion_tokens = int(
+                                    usage.get("completion_tokens") or 0
+                                )
+                                total_tokens = int(
+                                    usage.get("total_tokens")
+                                    or (prompt_tokens + completion_tokens)
+                                )
+                                parsed_usage = {
+                                    "prompt_tokens": prompt_tokens,
+                                    "completion_tokens": completion_tokens,
+                                    "total_tokens": total_tokens,
+                                }
+                                self.last_stream_usage = parsed_usage
+                                if usage_out is not None:
+                                    usage_out.update(parsed_usage)
+
+                            choices = chunk.get("choices")
+                            if not isinstance(choices, list) or not choices:
+                                continue
+                            first_choice = choices[0]
+                            delta = (
+                                first_choice.get("delta")
+                                if isinstance(first_choice, dict)
+                                else None
+                            )
+                            if not isinstance(delta, dict):
+                                continue
+                            text = delta.get("content")
+                            if text:
+                                emitted_any = True
+                                yield text
                         return
                 except httpx.TimeoutException as exc:
                     if not emitted_any and attempt < self.max_retries:

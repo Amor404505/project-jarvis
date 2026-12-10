@@ -1,6 +1,7 @@
 import asyncio
 import inspect
 import json
+import time
 from typing import Any, AsyncIterator
 
 from app.models.schemas import (
@@ -94,27 +95,28 @@ async def _run_tool_round(
 
 
 def _resolve_request_options(
-    req: ChatRequest, provider: ModelProvider
+    req: ChatRequest,
+    provider: ModelProvider,
+    *,
+    is_fallback: bool = False,
 ) -> tuple[str, float | None, int | None, list[dict[str, Any]] | None]:
-    model_name = req.model or provider.default_model
+    cfg = req.fallback_provider_config if is_fallback else req.provider_config
+    model_name = provider.default_model if is_fallback else (req.model or provider.default_model)
     temperature = (
         req.temperature
         if req.temperature is not None
-        else (req.provider_config.temperature if req.provider_config else None)
+        else (cfg.temperature if cfg is not None else None)
     )
-    max_tokens = req.provider_config.max_tokens if req.provider_config else None
+    max_tokens = cfg.max_tokens if cfg is not None else None
     supports_tools = getattr(getattr(provider, "capabilities", None), "tools", True)
     tools = TOOL_SCHEMAS if supports_tools else None
     return model_name, temperature, max_tokens, tools
 
 
-def _filter_supported_kwargs(
-    fn: Any,
-    temperature: float | None,
-    max_tokens: int | None,
-) -> dict[str, Any]:
+def _filter_supported_kwargs(fn: Any, **candidates: Any) -> dict[str, Any]:
     kwargs: dict[str, Any] = {}
-    if temperature is None and max_tokens is None:
+    active = {k: v for k, v in candidates.items() if v is not None}
+    if not active:
         return kwargs
     try:
         sig = inspect.signature(fn)
@@ -125,10 +127,9 @@ def _filter_supported_kwargs(
     except (TypeError, ValueError):
         return kwargs
 
-    if temperature is not None and (accepts_var_kw or "temperature" in params):
-        kwargs["temperature"] = temperature
-    if max_tokens is not None and (accepts_var_kw or "max_tokens" in params):
-        kwargs["max_tokens"] = max_tokens
+    for key, value in active.items():
+        if accepts_var_kw or key in params:
+            kwargs[key] = value
     return kwargs
 
 
@@ -140,7 +141,11 @@ async def _call_provider_complete(
     temperature: float | None,
     max_tokens: int | None,
 ) -> Any:
-    extra_kwargs = _filter_supported_kwargs(provider.complete, temperature, max_tokens)
+    extra_kwargs = _filter_supported_kwargs(
+        provider.complete,
+        temperature=temperature,
+        max_tokens=max_tokens,
+    )
     return await provider.complete(
         messages=messages,
         tools=tools,
@@ -155,9 +160,13 @@ async def _call_provider_stream(
     model_name: str,
     temperature: float | None,
     max_tokens: int | None,
+    usage_out: dict[str, int] | None = None,
 ) -> AsyncIterator[str]:
     extra_kwargs = _filter_supported_kwargs(
-        provider.stream_text, temperature, max_tokens
+        provider.stream_text,
+        temperature=temperature,
+        max_tokens=max_tokens,
+        usage_out=usage_out,
     )
     async for chunk in provider.stream_text(
         messages=messages,
@@ -173,6 +182,17 @@ def _accumulate_usage(usage_acc: list[int], result: Any) -> None:
     usage_acc[2] += int(getattr(result, "total_tokens", 0) or 0)
 
 
+def _accumulate_usage_dict(usage_acc: list[int], usage: dict[str, int]) -> None:
+    if not usage:
+        return
+    p = int(usage.get("prompt_tokens") or 0)
+    c = int(usage.get("completion_tokens") or 0)
+    t = int(usage.get("total_tokens") or (p + c))
+    usage_acc[0] += p
+    usage_acc[1] += c
+    usage_acc[2] += t
+
+
 def _build_token_usage(usage_acc: list[int]) -> TokenUsage:
     prompt_tokens, completion_tokens, total_tokens = usage_acc
     return TokenUsage(
@@ -182,11 +202,39 @@ def _build_token_usage(usage_acc: list[int]) -> TokenUsage:
     )
 
 
+def _finalize_usage(usage_acc: list[int], reply_text: str) -> TokenUsage:
+    if reply_text and usage_acc[1] == 0:
+        usage_acc[1] = max(1, len(reply_text) // 2)
+        usage_acc[2] = max(usage_acc[2], usage_acc[0] + usage_acc[1])
+    return _build_token_usage(usage_acc)
+
+
+def _can_fallback(
+    fallback_provider: ModelProvider | None,
+    fallback_used: bool,
+    emitted_any_token: bool,
+    require_tools: bool,
+    cancel_event: asyncio.Event | None = None,
+) -> bool:
+    if fallback_used or emitted_any_token or fallback_provider is None:
+        return False
+    if _is_cancelled(cancel_event):
+        return False
+    if require_tools and not getattr(
+        getattr(fallback_provider, "capabilities", None), "tools", True
+    ):
+        return False
+    return True
+
+
 async def run_chat(req: ChatRequest) -> ChatResponse:
     """Run tool-augmented chat completion against the selected ModelProvider."""
-    provider: ModelProvider = model_router.resolve_for_request(req)
+    started_at = time.perf_counter()
+    primary_provider, fallback_provider, route_reason = model_router.resolve_plan(req)
+    active_provider = primary_provider
+    fallback_used = False
     model_name, temperature, max_tokens, tools = _resolve_request_options(
-        req, provider
+        req, active_provider, is_fallback=False
     )
     messages = build_message_list(req)
 
@@ -195,16 +243,48 @@ async def run_chat(req: ChatRequest) -> ChatResponse:
     pending_confirmations: list[PendingConfirmation] = []
     usage_acc = [0, 0, 0]
 
-    final_content = ""
-    for _ in range(3):
-        result = await _call_provider_complete(
-            provider=provider,
-            messages=messages,
-            tools=tools,
-            model_name=model_name,
-            temperature=temperature,
-            max_tokens=max_tokens,
+    def _switch_to_fallback(exc: Exception, *, reset_conversation: bool) -> None:
+        nonlocal active_provider, fallback_used, model_name, temperature, max_tokens, tools
+        nonlocal messages, usage_acc, route_reason
+        assert fallback_provider is not None
+        fallback_used = True
+        active_provider = fallback_provider
+        model_name, temperature, max_tokens, tools = _resolve_request_options(
+            req, active_provider, is_fallback=True
         )
+        if reset_conversation:
+            messages = build_message_list(req)
+            tool_records.clear()
+            side_effects.clear()
+            pending_confirmations.clear()
+            usage_acc = [0, 0, 0]
+        route_reason = (
+            f"{route_reason}；主模型执行失败（{exc}），已受限降级至 {active_provider.name}/{model_name}"
+        )
+
+    final_content = ""
+    round_idx = 0
+    while round_idx < 3:
+        try:
+            result = await _call_provider_complete(
+                provider=active_provider,
+                messages=messages,
+                tools=tools,
+                model_name=model_name,
+                temperature=temperature,
+                max_tokens=max_tokens,
+            )
+        except Exception as exc:
+            if _can_fallback(
+                fallback_provider,
+                fallback_used,
+                emitted_any_token=False,
+                require_tools=bool(req.require_tools),
+            ):
+                _switch_to_fallback(exc, reset_conversation=(round_idx == 0))
+                continue
+            raise
+
         _accumulate_usage(usage_acc, result)
         if not result.tool_calls:
             final_content = result.content
@@ -225,112 +305,49 @@ async def run_chat(req: ChatRequest) -> ChatResponse:
             side_effects,
             pending_confirmations,
         )
+        round_idx += 1
     else:
-        final_res = await _call_provider_complete(
-            provider=provider,
-            messages=messages,
-            tools=None,
-            model_name=model_name,
-            temperature=temperature,
-            max_tokens=max_tokens,
-        )
+        while True:
+            try:
+                final_res = await _call_provider_complete(
+                    provider=active_provider,
+                    messages=messages,
+                    tools=None,
+                    model_name=model_name,
+                    temperature=temperature,
+                    max_tokens=max_tokens,
+                )
+                break
+            except Exception as exc:
+                if _can_fallback(
+                    fallback_provider,
+                    fallback_used,
+                    emitted_any_token=False,
+                    require_tools=bool(req.require_tools),
+                ):
+                    _switch_to_fallback(exc, reset_conversation=False)
+                    continue
+                raise
         _accumulate_usage(usage_acc, final_res)
         final_content = final_res.content
 
+    latency_ms = max(0, int((time.perf_counter() - started_at) * 1000))
     return ChatResponse(
         reply=final_content,
-        provider=provider.name,
+        provider=active_provider.name,
         model=model_name,
         tool_calls=tool_records,
         side_effects=side_effects,
         pending_confirmations=pending_confirmations,
-        usage=_build_token_usage(usage_acc),
+        usage=_finalize_usage(usage_acc, final_content),
+        route_reason=route_reason,
+        fallback_used=fallback_used,
+        latency_ms=latency_ms,
     )
 
 
 def _sse_event(event: str, data: Any) -> str:
     return f"event: {event}\ndata: {json.dumps(data, ensure_ascii=False)}\n\n"
-
-
-async def stream_chat(req: ChatRequest) -> AsyncIterator[str]:
-    """Stream SSE events: meta -> tool* -> confirmation* -> token* -> done."""
-    provider: ModelProvider = model_router.resolve_for_request(req)
-    model_name, temperature, max_tokens, tools = _resolve_request_options(
-        req, provider
-    )
-    yield _sse_event("meta", {"provider": provider.name, "model": model_name})
-
-    messages = build_message_list(req)
-    tool_records: list[ToolCallRecord] = []
-    side_effects: list[SideEffectAction] = []
-    pending_confirmations: list[PendingConfirmation] = []
-    usage_acc = [0, 0, 0]
-
-    direct_reply: str | None = None
-    for _ in range(3):
-        result = await _call_provider_complete(
-            provider=provider,
-            messages=messages,
-            tools=tools,
-            model_name=model_name,
-            temperature=temperature,
-            max_tokens=max_tokens,
-        )
-        _accumulate_usage(usage_acc, result)
-        if not result.tool_calls:
-            direct_reply = result.content
-            break
-
-        messages.append(
-            {
-                "role": "assistant",
-                "content": result.content or "",
-                "tool_calls": result.tool_calls,
-            }
-        )
-        round_records, round_pending = await _run_tool_round(
-            result.tool_calls,
-            req,
-            messages,
-            tool_records,
-            side_effects,
-            pending_confirmations,
-        )
-        for rec in round_records:
-            yield _sse_event("tool", rec.model_dump())
-        for pend in round_pending:
-            yield _sse_event("confirmation", pend.model_dump())
-
-    if direct_reply is not None:
-        full_reply = direct_reply
-        step = 16
-        for i in range(0, len(full_reply), step):
-            yield _sse_event("token", {"text": full_reply[i : i + step]})
-    else:
-        full_reply_parts: list[str] = []
-        async for chunk in _call_provider_stream(
-            provider=provider,
-            messages=messages,
-            model_name=model_name,
-            temperature=temperature,
-            max_tokens=max_tokens,
-        ):
-            full_reply_parts.append(chunk)
-            yield _sse_event("token", {"text": chunk})
-        full_reply = "".join(full_reply_parts)
-
-    yield _sse_event(
-        "done",
-        ChatResponse(
-            reply=full_reply,
-            provider=provider.name,
-            model=model_name,
-            tool_calls=tool_records,
-            side_effects=side_effects,
-            pending_confirmations=pending_confirmations,
-            usage=_build_token_usage(usage_acc),
-        ).model_dump(),
-    )
 
 
 SENTENCE_ENDINGS = frozenset("。！？!?\n；;")
@@ -363,20 +380,22 @@ def _is_cancelled(cancel_event: asyncio.Event | None) -> bool:
     return cancel_event is not None and cancel_event.is_set()
 
 
-async def stream_chat_voice(
+async def _stream_chat_events(
     req: ChatRequest,
     cancel_event: asyncio.Event | None = None,
 ) -> AsyncIterator[tuple[str, Any]]:
-    """Stream voice-turn events with cooperative cancellation for barge-in."""
+    """Shared streaming orchestrator yielding structured events with bounded fallback."""
+    started_at = time.perf_counter()
     if _is_cancelled(cancel_event):
         yield ("interrupted", {"cancelled": True})
         return
 
-    provider: ModelProvider = model_router.resolve_for_request(req)
+    primary_provider, fallback_provider, route_reason = model_router.resolve_plan(req)
+    active_provider = primary_provider
+    fallback_used = False
     model_name, temperature, max_tokens, tools = _resolve_request_options(
-        req, provider
+        req, active_provider, is_fallback=False
     )
-    yield ("meta", {"provider": provider.name, "model": model_name})
 
     messages = build_message_list(req)
     tool_records: list[ToolCallRecord] = []
@@ -384,25 +403,68 @@ async def stream_chat_voice(
     pending_confirmations: list[PendingConfirmation] = []
     usage_acc = [0, 0, 0]
 
-    direct_reply: str | None = None
-    for _ in range(3):
-        if _is_cancelled(cancel_event):
-            yield ("interrupted", {"cancelled": True})
-            return
+    meta_emitted = False
+    emitted_any_token = False
 
-        result = await _call_provider_complete(
-            provider=provider,
-            messages=messages,
-            tools=tools,
-            model_name=model_name,
-            temperature=temperature,
-            max_tokens=max_tokens,
+    def _switch_to_fallback(exc: Exception, *, reset_conversation: bool) -> None:
+        nonlocal active_provider, fallback_used, model_name, temperature, max_tokens, tools
+        nonlocal messages, usage_acc, route_reason
+        assert fallback_provider is not None
+        fallback_used = True
+        active_provider = fallback_provider
+        model_name, temperature, max_tokens, tools = _resolve_request_options(
+            req, active_provider, is_fallback=True
         )
-        _accumulate_usage(usage_acc, result)
+        if reset_conversation:
+            messages = build_message_list(req)
+            tool_records.clear()
+            side_effects.clear()
+            pending_confirmations.clear()
+            usage_acc = [0, 0, 0]
+        route_reason = (
+            f"{route_reason}；主模型执行失败（{exc}），已受限降级至 {active_provider.name}/{model_name}"
+        )
+
+    direct_reply: str | None = None
+    round_idx = 0
+    while round_idx < 3:
         if _is_cancelled(cancel_event):
             yield ("interrupted", {"cancelled": True})
             return
 
+        try:
+            result = await _call_provider_complete(
+                provider=active_provider,
+                messages=messages,
+                tools=tools,
+                model_name=model_name,
+                temperature=temperature,
+                max_tokens=max_tokens,
+            )
+        except Exception as exc:
+            if _is_cancelled(cancel_event):
+                yield ("interrupted", {"cancelled": True})
+                return
+            if _can_fallback(
+                fallback_provider,
+                fallback_used,
+                emitted_any_token=emitted_any_token,
+                require_tools=bool(req.require_tools),
+                cancel_event=cancel_event,
+            ):
+                _switch_to_fallback(exc, reset_conversation=(round_idx == 0))
+                continue
+            raise
+
+        if _is_cancelled(cancel_event):
+            yield ("interrupted", {"cancelled": True})
+            return
+
+        if not meta_emitted:
+            meta_emitted = True
+            yield ("meta", {"provider": active_provider.name, "model": model_name})
+
+        _accumulate_usage(usage_acc, result)
         if not result.tool_calls:
             direct_reply = result.content
             break
@@ -438,6 +500,8 @@ async def stream_chat_voice(
                 return
             yield ("confirmation", pend.model_dump())
 
+        round_idx += 1
+
     if direct_reply is not None:
         full_reply = direct_reply
         step = 16
@@ -445,37 +509,81 @@ async def stream_chat_voice(
             if _is_cancelled(cancel_event):
                 yield ("interrupted", {"cancelled": True})
                 return
+            emitted_any_token = True
             yield ("token", {"text": full_reply[i : i + step]})
-            await asyncio.sleep(0)
+            if cancel_event is not None:
+                await asyncio.sleep(0)
     else:
-        full_reply_parts: list[str] = []
-        async for chunk in _call_provider_stream(
-            provider=provider,
-            messages=messages,
-            model_name=model_name,
-            temperature=temperature,
-            max_tokens=max_tokens,
-        ):
-            if _is_cancelled(cancel_event):
-                yield ("interrupted", {"cancelled": True})
-                return
-            full_reply_parts.append(chunk)
-            yield ("token", {"text": chunk})
+        while True:
+            stream_usage: dict[str, int] = {}
+            full_reply_parts: list[str] = []
+            try:
+                async for chunk in _call_provider_stream(
+                    provider=active_provider,
+                    messages=messages,
+                    model_name=model_name,
+                    temperature=temperature,
+                    max_tokens=max_tokens,
+                    usage_out=stream_usage,
+                ):
+                    if _is_cancelled(cancel_event):
+                        yield ("interrupted", {"cancelled": True})
+                        return
+                    if chunk:
+                        emitted_any_token = True
+                    full_reply_parts.append(chunk)
+                    yield ("token", {"text": chunk})
+                break
+            except Exception as exc:
+                if _is_cancelled(cancel_event):
+                    yield ("interrupted", {"cancelled": True})
+                    return
+                if _can_fallback(
+                    fallback_provider,
+                    fallback_used,
+                    emitted_any_token=emitted_any_token,
+                    require_tools=bool(req.require_tools),
+                    cancel_event=cancel_event,
+                ):
+                    _switch_to_fallback(exc, reset_conversation=False)
+                    continue
+                raise
+
         full_reply = "".join(full_reply_parts)
+        _accumulate_usage_dict(usage_acc, stream_usage)
 
     if _is_cancelled(cancel_event):
         yield ("interrupted", {"cancelled": True})
         return
 
+    latency_ms = max(0, int((time.perf_counter() - started_at) * 1000))
     yield (
         "done",
         ChatResponse(
             reply=full_reply,
-            provider=provider.name,
+            provider=active_provider.name,
             model=model_name,
             tool_calls=tool_records,
             side_effects=side_effects,
             pending_confirmations=pending_confirmations,
-            usage=_build_token_usage(usage_acc),
+            usage=_finalize_usage(usage_acc, full_reply),
+            route_reason=route_reason,
+            fallback_used=fallback_used,
+            latency_ms=latency_ms,
         ).model_dump(),
     )
+
+
+async def stream_chat(req: ChatRequest) -> AsyncIterator[str]:
+    """Stream SSE events: meta -> tool* -> confirmation* -> token* -> done."""
+    async for event_name, payload in _stream_chat_events(req, cancel_event=None):
+        yield _sse_event(event_name, payload)
+
+
+async def stream_chat_voice(
+    req: ChatRequest,
+    cancel_event: asyncio.Event | None = None,
+) -> AsyncIterator[tuple[str, Any]]:
+    """Stream voice-turn events with cooperative cancellation for barge-in."""
+    async for event_name, payload in _stream_chat_events(req, cancel_event=cancel_event):
+        yield (event_name, payload)

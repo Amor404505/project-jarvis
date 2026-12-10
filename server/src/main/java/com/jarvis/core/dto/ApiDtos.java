@@ -38,13 +38,18 @@ public final class ApiDtos {
             @NotBlank(message = "消息内容不能为空") String message,
             String provider,
             String model,
-            Long providerConfigId
+            Long providerConfigId,
+            String sceneKey
     ) {
         @JsonCreator
         public ChatSendRequest {}
 
         public ChatSendRequest(Long conversationId, String message, String provider, String model) {
-            this(conversationId, message, provider, model, null);
+            this(conversationId, message, provider, model, null, null);
+        }
+
+        public ChatSendRequest(Long conversationId, String message, String provider, String model, Long providerConfigId) {
+            this(conversationId, message, provider, model, providerConfigId, null);
         }
     }
 
@@ -85,14 +90,53 @@ public final class ApiDtos {
     ) {}
 
     @JsonIgnoreProperties(ignoreUnknown = true)
+    public record AiTokenUsage(
+            Integer prompt_tokens,
+            Integer completion_tokens,
+            Integer total_tokens
+    ) {}
+
+    @JsonIgnoreProperties(ignoreUnknown = true)
     public record AiChatResponse(
             String reply,
             String provider,
             String model,
             List<AiToolCall> tool_calls,
             List<AiSideEffect> side_effects,
-            List<AiPendingConfirmation> pending_confirmations
-    ) {}
+            List<AiPendingConfirmation> pending_confirmations,
+            AiTokenUsage usage,
+            String route_reason,
+            Integer latency_ms,
+            Boolean fallback_used
+    ) {
+        @JsonCreator
+        public AiChatResponse {}
+
+        public AiChatResponse(
+                String reply,
+                String provider,
+                String model,
+                List<AiToolCall> tool_calls,
+                List<AiSideEffect> side_effects,
+                List<AiPendingConfirmation> pending_confirmations,
+                AiTokenUsage usage,
+                String route_reason,
+                Integer latency_ms
+        ) {
+            this(reply, provider, model, tool_calls, side_effects, pending_confirmations, usage, route_reason, latency_ms, null);
+        }
+
+        public AiChatResponse(
+                String reply,
+                String provider,
+                String model,
+                List<AiToolCall> tool_calls,
+                List<AiSideEffect> side_effects,
+                List<AiPendingConfirmation> pending_confirmations
+        ) {
+            this(reply, provider, model, tool_calls, side_effects, pending_confirmations, null, null, null, null);
+        }
+    }
 
     public record ChatSendResponse(
             Long conversationId,
@@ -188,5 +232,71 @@ public final class ApiDtos {
             Integer latencyMs,
             Instant checkedAt,
             ModelProviderView provider
+    ) {}
+
+    public record ModelRoutingPolicyUpdateRequest(
+            @Size(max = 160, message = "策略说明长度不能超过 160 个字符")
+            String description,
+            Long primaryProviderId,
+            Long fallbackProviderId,
+            Boolean requireTools,
+            Integer maxRetries,
+            Boolean enabled
+    ) {}
+
+    public record ModelRoutingPolicyView(
+            String sceneKey,
+            String description,
+            Long primaryProviderId,
+            Long fallbackProviderId,
+            ModelProviderView primaryProvider,
+            ModelProviderView fallbackProvider,
+            boolean requireTools,
+            int maxRetries,
+            boolean enabled,
+            Long updatedByUserId,
+            Instant updatedAt
+    ) {}
+
+    public record ModelRoutingOverview(
+            List<ModelRoutingPolicyView> policies,
+            List<String> standardScenes
+    ) {}
+
+    public record ModelUsageBreakdownView(
+            String providerCode,
+            String modelName,
+            long requestCount,
+            long successCount,
+            long promptTokens,
+            long completionTokens,
+            long totalTokens
+    ) {}
+
+    public record ModelUsageLogView(
+            Long id,
+            Long conversationId,
+            Long agentTaskId,
+            String sceneKey,
+            String providerCode,
+            String modelName,
+            String routeReason,
+            int promptTokens,
+            int completionTokens,
+            int totalTokens,
+            int latencyMs,
+            boolean success,
+            String errorMessage,
+            Instant createdAt
+    ) {}
+
+    public record ModelUsageOverview(
+            long totalRequests,
+            long successRequests,
+            long totalPromptTokens,
+            long totalCompletionTokens,
+            long totalTokens,
+            List<ModelUsageBreakdownView> byModel,
+            List<ModelUsageLogView> recentLogs
     ) {}
 }

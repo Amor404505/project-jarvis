@@ -144,6 +144,37 @@ def _build_voice_chat_request(turn_params: dict[str, Any], transcript: str) -> C
     raw_model = turn_params.get("model")
     model = str(raw_model).strip() or None if raw_model is not None else None
 
+    raw_scene = turn_params.get("scene_key")
+    scene_key = str(raw_scene).strip() or "voice" if raw_scene is not None else "voice"
+
+    raw_provider_cfg = turn_params.get("provider_config")
+    provider_config = (
+        RuntimeProviderConfig.model_validate(raw_provider_cfg)
+        if isinstance(raw_provider_cfg, dict)
+        else None
+    )
+
+    raw_fallback_cfg = turn_params.get("fallback_provider_config")
+    fallback_provider_config = (
+        RuntimeProviderConfig.model_validate(raw_fallback_cfg)
+        if isinstance(raw_fallback_cfg, dict)
+        else None
+    )
+
+    raw_require_tools = turn_params.get("require_tools")
+    require_tools = bool(raw_require_tools) if raw_require_tools is not None else None
+
+    raw_max_retries = turn_params.get("max_retries")
+    max_retries: int | None = None
+    if raw_max_retries is not None and not isinstance(raw_max_retries, bool):
+        try:
+            max_retries = int(raw_max_retries)
+        except (TypeError, ValueError):
+            max_retries = None
+
+    raw_route_reason = turn_params.get("route_reason")
+    route_reason = str(raw_route_reason).strip() or None if raw_route_reason is not None else None
+
     return ChatRequest(
         user_id=user_id,
         username=username,
@@ -154,6 +185,12 @@ def _build_voice_chat_request(turn_params: dict[str, Any], transcript: str) -> C
         todos=todos,
         provider=provider,
         model=model,
+        provider_config=provider_config,
+        scene_key=scene_key,
+        fallback_provider_config=fallback_provider_config,
+        require_tools=require_tools,
+        max_retries=max_retries,
+        route_reason=route_reason,
     )
 
 
@@ -567,6 +604,12 @@ async def voice_ws(websocket: WebSocket) -> None:
                         "asr_provider": payload.get("asr_provider"),
                         "tts_provider": payload.get("tts_provider"),
                         "voice": payload.get("voice"),
+                        "scene_key": payload.get("scene_key"),
+                        "route_reason": payload.get("route_reason"),
+                        "max_retries": payload.get("max_retries"),
+                        "require_tools": payload.get("require_tools"),
+                        "provider_config": payload.get("provider_config"),
+                        "fallback_provider_config": payload.get("fallback_provider_config"),
                     }
                 continue
 
