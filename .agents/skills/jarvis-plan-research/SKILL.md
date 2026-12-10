@@ -9,9 +9,9 @@ description: Use when analyzing new requirements, evaluating open-source project
 
 ## 执行步骤
 
-1. **按需读取上下文**
-   - 读取 [TEAM_TASKS.md](../../../docs/TEAM_TASKS.md) 了解当前里程碑与阻塞项。
-   - 仅读取 `docs/requirements.md` 中与本轮相关的需求章节及其依赖模块代码，避免全文灌入浪费额度。
+1. **按需读取上下文（热冷分层）**
+   - 优先只读 L1 热入口：[CURRENT_STATE.md](../../../docs/context/CURRENT_STATE.md)、[ACTIVE_DECISIONS.md](../../../docs/context/ACTIVE_DECISIONS.md) 与 [TEAM_TASKS.md](../../../docs/TEAM_TASKS.md)；按 [CONTEXT_INDEX.md](../../../docs/context/CONTEXT_INDEX.md) 按需读取契约与相关需求章节，不默认加载冷归档或需求全文。
+   - 委派调研/规划子 Agent 时，必须按 [subagent-brief-template.md](../jarvis-context-handoff/resources/subagent-brief-template.md) 下发最小 Brief，并限定回传 `≤ 60 行 / 4 KB`；涉及记忆设计时须严分产品运行态 `layered_memories` 与研发会话上下文。
 2. **开源与现有能力调研（Researcher 职责）**
    - 先核查仓库内是否已有相关基础实现，禁止推倒重来。
    - 若涉及新能力（如语音 ASR/TTS、桌面小狗框架、Home Assistant 集成、能源监测等），优先调研 GitHub 成熟开源项目或官方 SDK，从以下维度对比：

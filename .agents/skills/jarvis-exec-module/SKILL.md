@@ -16,7 +16,7 @@ description: Use when implementing an approved task or bugfix within a designate
 
 ## 实施与自测步骤
 
-1. **实现前核对**：读取任务契约及前序 Worker 交付的代码/接口（不凭空假设）。
+1. **实现前核对**：按任务专属最小 Brief 仅读取相关契约及前序 Worker 交付代码（不凭空假设，不泛读冷归档）。
 2. **小步实现**：只做本轮批准范围内的改动，不顺手重构无关代码，不重写已完成的基础对话模块。
 3. **自测与留证**：
    - 运行对应模块的构建或单元测试（如后端 Maven 测试、AI 服务 `pytest`、前端 `tsc` / 构建），保留真实命令与完整输出摘要。
@@ -25,9 +25,9 @@ description: Use when implementing an approved task or bugfix within a designate
    - 执行 `git status` 与 `git diff --stat`（及必要的 `git diff`）核对实际修改的文件路径。
    - 如发现任何超出授权范围的改动，立即停止并向 Coordinator 如实报告。
 
-## 交付报告格式（简体中文）
+## 交付报告格式（简体中文，≤ 60 行且 ≤ 4 KB）
 
-完成后必须提交结构化交接报告：
+受 [context-hygiene.md](../../rules/context-hygiene.md) 约束，子 Agent 交付报告正文**严格 ≤ 60 行且 ≤ 4 KB**（仅保留关键命令、退出码与结果摘要）：
 - **查看过的路径**：
 - **实际改动的文件**：
 - **运行的命令与真实输出证据**：

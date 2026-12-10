@@ -1,11 +1,11 @@
 # Project JARVIS｜团队总控规范
 
-> 本文件为 Antigravity 工作区常驻规则。完整执行细则见 `docs/多智能体研发团队执行协议 v1.3.md`，产品需求基线见 `docs/requirements.md`，动态任务台账见 `docs/TEAM_TASKS.md`。
+> 本文件为 Antigravity 工作区常驻规则。完整执行细则见 `docs/多智能体研发团队执行协议 v1.3.md`，产品需求基线见 `docs/requirements.md`，热态基线与任务入口见 `docs/context/CURRENT_STATE.md` 与 `docs/TEAM_TASKS.md`。
 
 ## 1. 项目定位与不可违背前提
 
 - **定位**：Project JARVIS 是长期演进的个人 AI + 智能家居平台（`web/` React+TS、`server/` Java Spring Boot、`ai-service/` Python FastAPI、`deploy/`）。
-- **严禁推倒重来**：已完成基础环境搭建与阶段一基础对话链路。禁止重新创建项目、重建环境或重写已完成的基础对话模块。
+- **严禁推倒重来**：已完成基础环境搭建、阶段一基础对话链路与 M2/M2.5 已验收模块。禁止重新创建项目、重建环境或重写已完成模块。
 - **中文规范**：所有沟通、方案、交接报告与验收报告必须使用**简体中文**（命令、代码、路径保留原文）。
 
 ## 2. 八条核心研发原则
@@ -23,17 +23,17 @@
 
 - **六大逻辑角色（按需动态映射，不硬凑常驻进程）**：
   - **Human Supervisor**：用户本人，掌握方案批准、高危操作授权、Git 提交批准与最终验收。
-  - **Coordinator**：主会话统筹，负责拆解任务、定接口契约、维护 `docs/TEAM_TASKS.md`、稽核 `git diff`、汇总中文报告。
-  - **Planner**：需求分析、架构评估与任务拆分（只读，复杂任务可用只读子智能体）。
-  - **Researcher**：技术调研与开源方案评估（只读 `research` / 联网调研子智能体）。
+  - **Coordinator**：主会话统筹，负责拆解任务、定接口契约、维护 `docs/TEAM_TASKS.md` 与热状态、稽核 `git diff`、汇总中文报告。
+  - **Planner / Researcher**：只读需求分析、架构设计与开源方案评估。
   - **Executor**：代码开发（逻辑目录隔离：`@frontend`->`web/`、`@backend`->`server/`、`@ai`->`ai-service/`、`@docs`->`docs/`）。
   - **Verifier**：独立审核员（必须独立只读上下文，严禁自审、严禁改代码）。
 - **按复杂度分级**：简单任务单 Agent；小任务 `1 Executor + 1 Verifier`；中等任务 `2 Executor + 1 Verifier`；复杂任务最多 `3 Executor + 1 Verifier`。
 - **并行与公共文件规则**：多工人并发写入必须使用 `workspace="share"` 或 `"branch"` 隔离；同一文件不可多人同时修改；`pom.xml`、`package.json`、`vite.config.*`、`.env.example`、接口契约等公共文件仅由 Coordinator 统一修改。
 - **Swarm 约束**：严禁未收到用户明确 `/swarm` 指令时擅自启动或探测 Swarm。
 
-## 4. 分级阅读策略（节省上下文与额度）
+## 4. 分级阅读与轻量热启动（详细规范下沉至按需 Skills）
 
-- **新会话首次**：先读 `docs/TEAM_TASKS.md` 掌握当前进度；必要时完整阅读 `docs/多智能体研发团队执行协议 v1.3.md`。
-- **常规任务**：只读相关技能（`.agents/skills/`）、相关需求章节与目标模块代码，不全文重读大文档。
-- **架构或里程碑变更**：完整重读 `docs/requirements.md` 相关及依赖章节后再制定方案。
+- **新会话热启动**：优先只读 `docs/context/CURRENT_STATE.md`、`docs/context/ACTIVE_DECISIONS.md` 与 `docs/TEAM_TASKS.md`（层级导航见 `docs/context/CONTEXT_INDEX.md`）；不默认加载 `docs/context/archive/`、协议全文或 `docs/requirements.md` 全文。
+- **按需治理与子 Agent**：规划、开发、验收、Git 门禁及交接细则由 `.agents/skills/`（含 `jarvis-context-handoff`）与按需规则 `.agents/rules/context-hygiene.md` 按需加载；子 Agent 仅获任务专属最小 Brief 且回传严格 `≤ 60 行 / 4 KB`。
+- **双记忆域硬隔离**：JARVIS 产品运行态数据库记忆（`layered_memories`）与 Antigravity 研发会话上下文（`docs/context/`）完全独立，严禁混淆。
+- **架构或里程碑变更**：按需完整重读 `docs/requirements.md` 相关及依赖章节后再制定方案。
