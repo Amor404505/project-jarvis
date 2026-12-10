@@ -1,0 +1,28 @@
+server:
+  port: ${SERVER_PORT:8080}
+
+spring:
+  application:
+    name: jarvis-server
+  config:
+    import:
+      - optional:file:../.env[.properties]
+      - optional:file:.env[.properties]
+  datasource:
+    url: jdbc:mysql://${MYSQL_HOST:127.0.0.1}:${MYSQL_PORT:3306}/${MYSQL_DB:jarvis}?useSSL=false&allowPublicKeyRetrieval=true&serverTimezone=Asia/Shanghai&characterEncoding=utf8
+    username: ${MYSQL_USER:root}
+    password: ${MYSQL_PASSWORD:}
+    driver-class-name: com.mysql.cj.jdbc.Driver
+  jpa:
+    hibernate:
+      ddl-auto: update
+    open-in-view: false
+    properties:
+      hibernate:
+        format_sql: false
+
+jarvis:
+  jwt-secret: ${JWT_SECRET:dev-fallback-secret-key-please-override-in-dot-env-32chars}
+  jwt-expiration-ms: ${JWT_EXPIRATION_MS:604800000}
+  ai-service-url: ${AI_SERVICE_URL:http://127.0.0.1:8001}
+  ai-internal-token: ${AI_INTERNAL_TOKEN:}

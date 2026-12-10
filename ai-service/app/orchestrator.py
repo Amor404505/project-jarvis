@@ -1,0 +1,211 @@
+import json
+from typing import Any, AsyncIterator
+
+from app.models.schemas import (
+    ChatRequest,
+    ChatResponse,
+    PendingConfirmation,
+    SideEffectAction,
+    ToolCallRecord,
+)
+from app.providers.base import ModelProvider
+from app.providers.router import model_router
+from app.tools.registry import TOOL_SCHEMAS, execute_tool
+
+
+def build_system_prompt(req: ChatRequest) -> str:
+    """Build the JARVIS core system prompt with user context and safety rules."""
+    memory_block = (
+        "\n".join(f"- {m}" for m in req.memories)
+        if req.memories
+        else "（暂无已保存的长期记忆）"
+    )
+    return (
+        "你是 Project JARVIS，一个面向个人与家庭的 AI 智能中枢助理。\n"
+        f"当前对话用户：{req.username}（角色：{req.user_role}）。\n"
+        "你已配备以下可用工具：获取当前时间、查询城市 7 天天气预报（get_weather）、联网搜索（web_search）、"
+        "读取网页正文（fetch_webpage）、数学计算（calculate）、查询与创建待办（list_todos / create_todo）、"
+        "保存长期记忆（save_memory），以及敏感操作拦截（request_sensitive_action）。\n"
+        "核心安全与行为准则：\n"
+        "1. 涉及天气、时间、实时资讯、数学计算或待办查询时，主动调用对应工具获取真实结果后再作答。\n"
+        "2. 涉及开锁/开门、设备断电、关闭系统、删除全部数据等敏感操作时，必须调用 request_sensitive_action，"
+        "绝对不能声称自己已经替用户执行了敏感操作。\n"
+        "3. 回答简洁、准确、诚实；未通过工具核实的实时数据不要虚构。\n\n"
+        f"已知用户长期记忆与偏好：\n{memory_block}"
+    )
+
+
+def build_message_list(req: ChatRequest) -> list[dict[str, Any]]:
+    messages: list[dict[str, Any]] = [{"role": "system", "content": build_system_prompt(req)}]
+    for msg in req.messages:
+        messages.append({"role": msg.role, "content": msg.content})
+    return messages
+
+
+def _parse_tool_args(raw_args: Any) -> dict[str, Any]:
+    if isinstance(raw_args, dict):
+        return raw_args
+    if isinstance(raw_args, str) and raw_args.strip():
+        try:
+            parsed = json.loads(raw_args)
+            if isinstance(parsed, dict):
+                return parsed
+        except json.JSONDecodeError:
+            pass
+    return {}
+
+
+async def _run_tool_round(
+    tool_calls: list[dict[str, Any]],
+    req: ChatRequest,
+    messages: list[dict[str, Any]],
+    tool_records: list[ToolCallRecord],
+    side_effects: list[SideEffectAction],
+    pending_confirmations: list[PendingConfirmation],
+) -> tuple[list[ToolCallRecord], list[PendingConfirmation]]:
+    round_records: list[ToolCallRecord] = []
+    round_pending: list[PendingConfirmation] = []
+
+    for tc in tool_calls:
+        fn = tc.get("function", {})
+        tool_name = fn.get("name", "")
+        args = _parse_tool_args(fn.get("arguments"))
+        tool_output, record, effect, pending = await execute_tool(tool_name, args, req=req)
+        tool_records.append(record)
+        round_records.append(record)
+        if effect:
+            side_effects.append(effect)
+        if pending:
+            pending_confirmations.append(pending)
+            round_pending.append(pending)
+        messages.append(
+            {
+                "role": "tool",
+                "tool_call_id": tc.get("id", "call_0"),
+                "name": tool_name,
+                "content": tool_output,
+            }
+        )
+
+    return round_records, round_pending
+
+
+async def run_chat(req: ChatRequest) -> ChatResponse:
+    """Run tool-augmented chat completion against the selected ModelProvider."""
+    provider: ModelProvider = model_router.resolve(req.provider)
+    model_name = req.model or provider.default_model
+    messages = build_message_list(req)
+
+    tool_records: list[ToolCallRecord] = []
+    side_effects: list[SideEffectAction] = []
+    pending_confirmations: list[PendingConfirmation] = []
+
+    final_content = ""
+    for _ in range(3):
+        result = await provider.complete(
+            messages=messages,
+            tools=TOOL_SCHEMAS,
+            model=model_name,
+        )
+        if not result.tool_calls:
+            final_content = result.content
+            break
+
+        messages.append(
+            {
+                "role": "assistant",
+                "content": result.content or "",
+                "tool_calls": result.tool_calls,
+            }
+        )
+        await _run_tool_round(
+            result.tool_calls,
+            req,
+            messages,
+            tool_records,
+            side_effects,
+            pending_confirmations,
+        )
+    else:
+        final_res = await provider.complete(messages=messages, tools=None, model=model_name)
+        final_content = final_res.content
+
+    return ChatResponse(
+        reply=final_content,
+        provider=provider.name,
+        model=model_name,
+        tool_calls=tool_records,
+        side_effects=side_effects,
+        pending_confirmations=pending_confirmations,
+    )
+
+
+def _sse_event(event: str, data: Any) -> str:
+    return f"event: {event}\ndata: {json.dumps(data, ensure_ascii=False)}\n\n"
+
+
+async def stream_chat(req: ChatRequest) -> AsyncIterator[str]:
+    """Stream SSE events: meta -> tool* -> confirmation* -> token* -> done."""
+    provider: ModelProvider = model_router.resolve(req.provider)
+    model_name = req.model or provider.default_model
+    yield _sse_event("meta", {"provider": provider.name, "model": model_name})
+
+    messages = build_message_list(req)
+    tool_records: list[ToolCallRecord] = []
+    side_effects: list[SideEffectAction] = []
+    pending_confirmations: list[PendingConfirmation] = []
+
+    direct_reply: str | None = None
+    for _ in range(3):
+        result = await provider.complete(
+            messages=messages,
+            tools=TOOL_SCHEMAS,
+            model=model_name,
+        )
+        if not result.tool_calls:
+            direct_reply = result.content
+            break
+
+        messages.append(
+            {
+                "role": "assistant",
+                "content": result.content or "",
+                "tool_calls": result.tool_calls,
+            }
+        )
+        round_records, round_pending = await _run_tool_round(
+            result.tool_calls,
+            req,
+            messages,
+            tool_records,
+            side_effects,
+            pending_confirmations,
+        )
+        for rec in round_records:
+            yield _sse_event("tool", rec.model_dump())
+        for pend in round_pending:
+            yield _sse_event("confirmation", pend.model_dump())
+
+    if direct_reply is not None:
+        full_reply = direct_reply
+        step = 16
+        for i in range(0, len(full_reply), step):
+            yield _sse_event("token", {"text": full_reply[i : i + step]})
+    else:
+        full_reply_parts: list[str] = []
+        async for chunk in provider.stream_text(messages=messages, model=model_name):
+            full_reply_parts.append(chunk)
+            yield _sse_event("token", {"text": chunk})
+        full_reply = "".join(full_reply_parts)
+
+    yield _sse_event(
+        "done",
+        ChatResponse(
+            reply=full_reply,
+            provider=provider.name,
+            model=model_name,
+            tool_calls=tool_records,
+            side_effects=side_effects,
+            pending_confirmations=pending_confirmations,
+        ).model_dump(),
+    )

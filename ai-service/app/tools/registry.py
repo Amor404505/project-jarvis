@@ -1,0 +1,605 @@
+import ast
+from datetime import datetime
+import html as html_lib
+import ipaddress
+import math
+import operator
+import re
+import socket
+from typing import Any
+from urllib.parse import urlparse
+import uuid
+import httpx
+
+from app.config import settings
+from app.models.schemas import (
+    ChatRequest,
+    PendingConfirmation,
+    SideEffectAction,
+    ToolCallRecord,
+)
+
+WMO_WEATHER_MAP: dict[int, str] = {
+    0: "晴",
+    1: "大部晴朗",
+    2: "多云",
+    3: "阴天",
+    45: "有雾",
+    48: "冻雾",
+    51: "毛毛雨",
+    53: "小雨",
+    55: "较强毛毛雨",
+    61: "小雨",
+    63: "中雨",
+    65: "大雨",
+    66: "冻雨",
+    67: "强冻雨",
+    71: "小雪",
+    73: "中雪",
+    75: "大雪",
+    77: "米雪",
+    80: "阵雨",
+    81: "中阵雨",
+    82: "强阵雨",
+    85: "小阵雪",
+    86: "大阵雪",
+    95: "雷阵雨",
+    96: "雷阵雨伴冰雹",
+    99: "强雷阵雨伴冰雹",
+}
+
+WEEKDAY_ZH = ["周一", "周二", "周三", "周四", "周五", "周六", "周日"]
+
+TOOL_SCHEMAS: list[dict[str, Any]] = [
+    {
+        "type": "function",
+        "function": {
+            "name": "get_current_time",
+            "description": "获取当前本地日期、时间和星期。",
+            "parameters": {"type": "object", "properties": {}},
+        },
+    },
+    {
+        "type": "function",
+        "function": {
+            "name": "get_weather",
+            "description": "查询指定城市当前天气和未来1至7天每日最高/最低温度、降水概率与风速预报。",
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "city": {"type": "string", "description": "城市名称，例如 西安、北京、上海"},
+                    "days": {
+                        "type": "integer",
+                        "description": "预报天数（1到7天），默认7天",
+                    },
+                },
+                "required": ["city"],
+            },
+        },
+    },
+    {
+        "type": "function",
+        "function": {
+            "name": "web_search",
+            "description": "联网搜索实时新闻、资料、产品信息或最新事实。",
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "query": {"type": "string", "description": "搜索关键词"},
+                    "limit": {"type": "integer", "description": "返回条数（1-8），默认5"},
+                },
+                "required": ["query"],
+            },
+        },
+    },
+    {
+        "type": "function",
+        "function": {
+            "name": "fetch_webpage",
+            "description": "读取指定公开网页 URL 的正文文本摘要，用于深入查看搜索结果或用户发来的链接。",
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "url": {"type": "string", "description": "以 http:// 或 https:// 开头的网页地址"}
+                },
+                "required": ["url"],
+            },
+        },
+    },
+    {
+        "type": "function",
+        "function": {
+            "name": "calculate",
+            "description": "精确计算数学表达式（加减乘除、幂、sqrt、round、min、max 等），用于电费、温差、预算计算。",
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "expression": {"type": "string", "description": "数学表达式，例如 (12.5 * 30) / 2"}
+                },
+                "required": ["expression"],
+            },
+        },
+    },
+    {
+        "type": "function",
+        "function": {
+            "name": "list_todos",
+            "description": "查看当前用户已记录的待办事项列表（包含已完成与未完成状态）。",
+            "parameters": {"type": "object", "properties": {}},
+        },
+    },
+    {
+        "type": "function",
+        "function": {
+            "name": "create_todo",
+            "description": "为用户创建一条个人待办事项。",
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "title": {"type": "string", "description": "待办事项标题"},
+                    "priority": {
+                        "type": "string",
+                        "enum": ["LOW", "MEDIUM", "HIGH"],
+                        "description": "优先级",
+                    },
+                },
+                "required": ["title"],
+            },
+        },
+    },
+    {
+        "type": "function",
+        "function": {
+            "name": "save_memory",
+            "description": "保存一条用户个人偏好、常驻城市或家庭长期记忆。",
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "content": {"type": "string", "description": "要记住的偏好或事实"},
+                    "category": {
+                        "type": "string",
+                        "description": "分类，例如 preference、family、schedule、location",
+                    },
+                },
+                "required": ["content"],
+            },
+        },
+    },
+    {
+        "type": "function",
+        "function": {
+            "name": "request_sensitive_action",
+            "description": (
+                "当用户要求执行敏感操作（如开锁/开门、断电、关闭电脑、删除全部数据、执行系统命令）时调用。"
+                "该工具不会直接执行，而是生成待确认审批卡片。"
+            ),
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "action_type": {
+                        "type": "string",
+                        "description": "敏感操作类型标识，例如 UNLOCK_DOOR、SHUTDOWN_PC、CLEAR_DATA",
+                    },
+                    "description": {
+                        "type": "string",
+                        "description": "向用户展示的清晰操作说明与风险提示",
+                    },
+                },
+                "required": ["action_type", "description"],
+            },
+        },
+    },
+]
+
+_SAFE_OPS = {
+    ast.Add: operator.add,
+    ast.Sub: operator.sub,
+    ast.Mult: operator.mul,
+    ast.Div: operator.truediv,
+    ast.FloorDiv: operator.floordiv,
+    ast.Mod: operator.mod,
+    ast.Pow: operator.pow,
+    ast.USub: operator.neg,
+    ast.UAdd: operator.pos,
+}
+_SAFE_FUNCS = {
+    "abs": abs,
+    "round": round,
+    "min": min,
+    "max": max,
+    "pow": pow,
+    "sqrt": math.sqrt,
+    "ceil": math.ceil,
+    "floor": math.floor,
+}
+
+
+def _eval_math_node(node: ast.AST) -> float:
+    if isinstance(node, ast.Expression):
+        return _eval_math_node(node.body)
+    if isinstance(node, ast.Constant) and isinstance(node.value, (int, float)):
+        return float(node.value)
+    if isinstance(node, ast.BinOp) and type(node.op) in _SAFE_OPS:
+        left = _eval_math_node(node.left)
+        right = _eval_math_node(node.right)
+        if isinstance(node.op, ast.Pow) and abs(right) > 1000:
+            raise ValueError("指数过大")
+        return float(_SAFE_OPS[type(node.op)](left, right))
+    if isinstance(node, ast.UnaryOp) and type(node.op) in _SAFE_OPS:
+        return float(_SAFE_OPS[type(node.op)](_eval_math_node(node.operand)))
+    if isinstance(node, ast.Call) and isinstance(node.func, ast.Name) and node.func.id in _SAFE_FUNCS:
+        args = [_eval_math_node(a) for a in node.args]
+        return float(_SAFE_FUNCS[node.func.id](*args))
+    raise ValueError("不支持的表达式语法")
+
+
+def _safe_calculate(expression: str) -> str:
+    cleaned = expression.strip().replace("×", "*").replace("÷", "/").replace("^", "**")
+    if not cleaned or len(cleaned) > 200:
+        raise ValueError("表达式为空或过长")
+    tree = ast.parse(cleaned, mode="eval")
+    result = _eval_math_node(tree)
+    if result.is_integer():
+        return str(int(result))
+    return f"{result:.6g}"
+
+
+def _is_public_http_url(raw_url: str) -> bool:
+    parsed = urlparse(raw_url)
+    if parsed.scheme not in {"http", "https"} or not parsed.hostname:
+        return False
+    host = parsed.hostname.lower()
+    if host in {"localhost", "127.0.0.1", "::1"} or host.endswith(".local"):
+        return False
+    try:
+        infos = socket.getaddrinfo(host, None)
+        for info in infos:
+            ip_str = info[4][0].split("%")[0]
+            ip = ipaddress.ip_address(ip_str)
+            if ip.is_private or ip.is_loopback or ip.is_link_local or ip.is_reserved or ip.is_multicast:
+                return False
+    except OSError:
+        return False
+    return True
+
+
+async def _query_weather(city: str, days: int) -> tuple[str, str]:
+    city_name = city.strip()
+    if not city_name:
+        return "请提供城市名称，例如西安。", "未提供城市名"
+    days = max(1, min(int(days or 7), 7))
+
+    async with httpx.AsyncClient(timeout=12.0) as client:
+        geo_resp = await client.get(
+            "https://geocoding-api.open-meteo.com/v1/search",
+            params={"name": city_name, "count": 5, "language": "zh", "format": "json"},
+        )
+        geo_resp.raise_for_status()
+        results = geo_resp.json().get("results") or []
+        if not results and city_name.endswith("市") and len(city_name) > 2:
+            geo_resp = await client.get(
+                "https://geocoding-api.open-meteo.com/v1/search",
+                params={"name": city_name[:-1], "count": 5, "language": "zh", "format": "json"},
+            )
+            geo_resp.raise_for_status()
+            results = geo_resp.json().get("results") or []
+
+        if not results:
+            return f"未找到城市「{city_name}」的气象坐标。", f"未找到城市：{city_name}"
+
+        place = results[0]
+        lat = place["latitude"]
+        lon = place["longitude"]
+        resolved_name = " ".join(
+            p for p in [place.get("country"), place.get("admin1"), place.get("name")] if p
+        )
+
+        fc_resp = await client.get(
+            "https://api.open-meteo.com/v1/forecast",
+            params={
+                "latitude": lat,
+                "longitude": lon,
+                "current": "temperature_2m,apparent_temperature,relative_humidity_2m,weather_code,wind_speed_10m",
+                "daily": "weather_code,temperature_2m_max,temperature_2m_min,precipitation_probability_max,wind_speed_10m_max",
+                "forecast_days": days,
+                "timezone": "auto",
+            },
+        )
+        fc_resp.raise_for_status()
+        fc = fc_resp.json()
+
+    cur = fc.get("current", {})
+    cur_code = int(cur.get("weather_code", -1))
+    cur_desc = WMO_WEATHER_MAP.get(cur_code, f"天气代码 {cur_code}")
+    lines = [
+        f"地点：{resolved_name}（纬度 {lat:.2f}, 经度 {lon:.2f}）",
+        (
+            f"当前实况：{cur_desc}，气温 {cur.get('temperature_2m')}°C"
+            f"（体感 {cur.get('apparent_temperature')}°C），相对湿度 {cur.get('relative_humidity_2m')}%，"
+            f"风速 {cur.get('wind_speed_10m')} km/h。"
+        ),
+        f"未来 {days} 天逐日预报：",
+    ]
+
+    daily = fc.get("daily", {})
+    dates = daily.get("time", [])
+    codes = daily.get("weather_code", [])
+    tmax = daily.get("temperature_2m_max", [])
+    tmin = daily.get("temperature_2m_min", [])
+    rain_prob = daily.get("precipitation_probability_max", [])
+    wind_max = daily.get("wind_speed_10m_max", [])
+
+    for i, d in enumerate(dates):
+        wd = WEEKDAY_ZH[datetime.strptime(d, "%Y-%m-%d").weekday()]
+        w_desc = WMO_WEATHER_MAP.get(int(codes[i]), "多云") if i < len(codes) else "-"
+        hi = tmax[i] if i < len(tmax) else "-"
+        lo = tmin[i] if i < len(tmin) else "-"
+        rp = rain_prob[i] if i < len(rain_prob) and rain_prob[i] is not None else 0
+        wm = wind_max[i] if i < len(wind_max) else "-"
+        lines.append(
+            f"- {d}（{wd}）：{w_desc}，最低 {lo}°C / 最高 {hi}°C，降水概率 {rp}%，最大风速 {wm} km/h"
+        )
+
+    return "\n".join(lines), f"已获取 {place.get('name', city_name)} {days} 天天气预报"
+
+
+async def _web_search(query: str, limit: int) -> tuple[str, str]:
+    q = query.strip()
+    if not q:
+        return "搜索关键词不能为空。", "空搜索词"
+    limit = max(1, min(int(limit or 5), 8))
+
+    if settings.tavily_api_key.strip():
+        async with httpx.AsyncClient(timeout=15.0) as client:
+            resp = await client.post(
+                "https://api.tavily.com/search",
+                json={
+                    "api_key": settings.tavily_api_key.strip(),
+                    "query": q,
+                    "max_results": limit,
+                },
+            )
+            resp.raise_for_status()
+            results = resp.json().get("results") or []
+        if not results:
+            return f"未搜索到关于「{q}」的公开结果。", f"Tavily 无结果：{q}"
+        lines = [
+            f"{idx}. {r.get('title', '')}\n   URL: {r.get('url', '')}\n   摘要: {r.get('content', '')[:260]}"
+            for idx, r in enumerate(results[:limit], 1)
+        ]
+        return "\n".join(lines), f"已通过 Tavily 搜索「{q}」（{len(results[:limit])} 条）"
+
+    async with httpx.AsyncClient(timeout=12.0, follow_redirects=True) as client:
+        resp = await client.get(
+            "https://cn.bing.com/search",
+            params={"q": q},
+            headers={
+                "User-Agent": (
+                    "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 "
+                    "(KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36"
+                ),
+                "Accept-Language": "zh-CN,zh;q=0.9",
+            },
+        )
+        resp.raise_for_status()
+
+    blocks = re.findall(r'<li class="b_algo".*?</li>', resp.text, re.S)
+    results_out: list[str] = []
+    for block in blocks:
+        if len(results_out) >= limit:
+            break
+        title_m = re.search(r"<h2[^>]*>(.*?)</h2>", block, re.S)
+        url_m = re.search(r'<h2[^>]*>.*?href="([^"]+)"', block, re.S)
+        title = html_lib.unescape(" ".join(re.sub(r"<[^>]+>", " ", title_m.group(1)).split())) if title_m else ""
+        url = html_lib.unescape(url_m.group(1)) if url_m else ""
+        snippet = html_lib.unescape(" ".join(re.sub(r"<[^>]+>", " ", block).split()))
+        if title and url.startswith("http"):
+            results_out.append(f"{len(results_out) + 1}. {title}\n   URL: {url}\n   摘要: {snippet[:260]}")
+
+    if not results_out:
+        return f"未从公开搜索获取到关于「{q}」的摘要结果。", f"搜索无结果：{q}"
+    return "\n".join(results_out), f"已联网搜索「{q}」（{len(results_out)} 条结果）"
+
+
+async def _fetch_webpage(url: str) -> tuple[str, str]:
+    target = url.strip()
+    if not _is_public_http_url(target):
+        return "安全拦截：仅支持读取公网 http/https 网页地址。", f"拒绝访问非公网地址：{target}"
+
+    async with httpx.AsyncClient(timeout=12.0, follow_redirects=True) as client:
+        resp = await client.get(
+            target,
+            headers={"User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64)"},
+        )
+        resp.raise_for_status()
+        content_type = resp.headers.get("content-type", "")
+        if "text" not in content_type and "html" not in content_type and "json" not in content_type:
+            return f"该链接为非文本资源（{content_type}），无法作为网页正文读取。", "非文本链接"
+        raw = resp.text
+
+    cleaned = re.sub(r"<(script|style|noscript)[^>]*>.*?</\1>", " ", raw, flags=re.S | re.I)
+    cleaned = html_lib.unescape(re.sub(r"<[^>]+>", " ", cleaned))
+    normalized = " ".join(cleaned.split())
+    excerpt = normalized[:3000]
+    return f"网页正文节选（{target}）：\n{excerpt}", f"已读取网页（{len(excerpt)} 字）"
+
+
+async def execute_tool(
+    tool_name: str,
+    arguments: dict[str, Any],
+    req: ChatRequest | None = None,
+) -> tuple[str, ToolCallRecord, SideEffectAction | None, PendingConfirmation | None]:
+    """Execute low-risk tools directly and gate sensitive tools behind user confirmation."""
+    if tool_name == "get_current_time":
+        now = datetime.now()
+        wd = WEEKDAY_ZH[now.weekday()]
+        formatted = f"{now.strftime('%Y-%m-%d %H:%M:%S')}（{wd}）"
+        record = ToolCallRecord(
+            tool_name=tool_name,
+            risk_level="LOW",
+            arguments=arguments,
+            status="EXECUTED",
+            result_summary=f"当前时间：{formatted}",
+        )
+        return f"当前本地时间为 {formatted}。", record, None, None
+
+    if tool_name == "get_weather":
+        city = str(arguments.get("city", ""))
+        days = int(arguments.get("days", 7) or 7)
+        try:
+            output, summary = await _query_weather(city, days)
+            status = "EXECUTED"
+        except Exception as exc:
+            output = f"天气服务请求失败：{exc}"
+            summary = f"天气查询异常：{exc}"
+            status = "REJECTED"
+        record = ToolCallRecord(
+            tool_name=tool_name,
+            risk_level="LOW",
+            arguments={"city": city, "days": days},
+            status=status,
+            result_summary=summary,
+        )
+        return output, record, None, None
+
+    if tool_name == "web_search":
+        query = str(arguments.get("query", ""))
+        limit = int(arguments.get("limit", 5) or 5)
+        try:
+            output, summary = await _web_search(query, limit)
+            status = "EXECUTED"
+        except Exception as exc:
+            output = f"联网搜索失败：{exc}"
+            summary = f"搜索异常：{exc}"
+            status = "REJECTED"
+        record = ToolCallRecord(
+            tool_name=tool_name,
+            risk_level="LOW",
+            arguments={"query": query, "limit": limit},
+            status=status,
+            result_summary=summary,
+        )
+        return output, record, None, None
+
+    if tool_name == "fetch_webpage":
+        url = str(arguments.get("url", ""))
+        try:
+            output, summary = await _fetch_webpage(url)
+            status = "EXECUTED" if not summary.startswith("拒绝") else "REJECTED"
+        except Exception as exc:
+            output = f"读取网页失败：{exc}"
+            summary = f"读取失败：{exc}"
+            status = "REJECTED"
+        record = ToolCallRecord(
+            tool_name=tool_name,
+            risk_level="LOW",
+            arguments={"url": url},
+            status=status,
+            result_summary=summary,
+        )
+        return output, record, None, None
+
+    if tool_name == "calculate":
+        expr = str(arguments.get("expression", ""))
+        try:
+            value = _safe_calculate(expr)
+            output = f"计算结果：{expr} = {value}"
+            summary = f"{expr} = {value}"
+            status = "EXECUTED"
+        except Exception as exc:
+            output = f"无法计算表达式「{expr}」：{exc}"
+            summary = f"计算失败：{exc}"
+            status = "REJECTED"
+        record = ToolCallRecord(
+            tool_name=tool_name,
+            risk_level="LOW",
+            arguments={"expression": expr},
+            status=status,
+            result_summary=summary,
+        )
+        return output, record, None, None
+
+    if tool_name == "list_todos":
+        todos = req.todos if req else []
+        if not todos:
+            output = "当前没有已记录的待办事项。"
+        else:
+            lines = [
+                f"- [{'已完成' if t.get('completed') else '未完成'}] {t.get('title')}（优先级：{t.get('priority', 'MEDIUM')}）"
+                for t in todos
+            ]
+            output = "当前待办列表：\n" + "\n".join(lines)
+        record = ToolCallRecord(
+            tool_name=tool_name,
+            risk_level="LOW",
+            arguments={},
+            status="EXECUTED",
+            result_summary=f"已读取待办（{len(todos)} 条）",
+        )
+        return output, record, None, None
+
+    if tool_name == "create_todo":
+        title = str(arguments.get("title", "")).strip() or "未命名待办"
+        priority = str(arguments.get("priority", "MEDIUM")).upper()
+        if priority not in {"LOW", "MEDIUM", "HIGH"}:
+            priority = "MEDIUM"
+        effect = SideEffectAction(
+            action_type="CREATE_TODO",
+            payload={"title": title, "priority": priority},
+        )
+        record = ToolCallRecord(
+            tool_name=tool_name,
+            risk_level="LOW",
+            arguments={"title": title, "priority": priority},
+            status="EXECUTED",
+            result_summary=f"已准备创建待办：{title}（优先级：{priority}）",
+        )
+        return f"已为用户登记待办事项：{title}（优先级：{priority}）。", record, effect, None
+
+    if tool_name == "save_memory":
+        content = str(arguments.get("content", "")).strip()
+        category = str(arguments.get("category", "preference")).strip() or "preference"
+        effect = SideEffectAction(
+            action_type="SAVE_MEMORY",
+            payload={"content": content, "category": category},
+        )
+        record = ToolCallRecord(
+            tool_name=tool_name,
+            risk_level="LOW",
+            arguments={"content": content, "category": category},
+            status="EXECUTED",
+            result_summary=f"已保存记忆 [{category}]：{content}",
+        )
+        return f"已记住该信息：{content}。", record, effect, None
+
+    if tool_name == "request_sensitive_action":
+        action_type = str(arguments.get("action_type", "SENSITIVE_OP")).strip()
+        description = str(arguments.get("description", "敏感操作需要确认")).strip()
+        pending = PendingConfirmation(
+            action_id=uuid.uuid4().hex[:12],
+            action_type=action_type,
+            description=description,
+            arguments=arguments,
+        )
+        record = ToolCallRecord(
+            tool_name=tool_name,
+            risk_level="SENSITIVE",
+            arguments=arguments,
+            status="REQUIRES_CONFIRMATION",
+            result_summary=f"敏感操作 [{action_type}] 已拦截，等待用户确认",
+        )
+        return (
+            f"检测到敏感操作（{action_type}）：{description}。根据安全策略，已暂停执行，需要用户在界面确认后才可继续。",
+            record,
+            None,
+            pending,
+        )
+
+    record = ToolCallRecord(
+        tool_name=tool_name,
+        risk_level="LOW",
+        arguments=arguments,
+        status="REJECTED",
+        result_summary=f"未知工具：{tool_name}",
+    )
+    return f"不支持的工具：{tool_name}", record, None, None

@@ -1,0 +1,34 @@
+from pathlib import Path
+from pydantic_settings import BaseSettings, SettingsConfigDict
+
+ROOT_ENV = Path(__file__).resolve().parents[2] / ".env"
+
+
+class Settings(BaseSettings):
+    """Configuration for the JARVIS AI capability service."""
+
+    model_config = SettingsConfigDict(
+        env_file=str(ROOT_ENV) if ROOT_ENV.exists() else None,
+        env_file_encoding="utf-8",
+        extra="ignore",
+    )
+
+    ai_service_port: int = 8001
+    ai_default_provider: str = "auto"
+    ai_internal_token: str = ""
+
+    deepseek_api_key: str = ""
+    deepseek_base_url: str = "https://api.deepseek.com"
+    deepseek_model: str = "deepseek-chat"
+
+    openai_api_key: str = ""
+    openai_base_url: str = "https://api.openai.com/v1"
+    openai_model: str = "gpt-4o-mini"
+
+    ollama_base_url: str = "http://127.0.0.1:11434"
+    ollama_model: str = "qwen2.5:7b"
+
+    tavily_api_key: str = ""
+
+
+settings = Settings()
