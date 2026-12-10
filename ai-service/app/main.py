@@ -1,5 +1,6 @@
 import asyncio
 from collections import OrderedDict
+import inspect
 import json
 from typing import Any
 
@@ -213,7 +214,50 @@ async def voice_ws(websocket: WebSocket) -> None:
                 return
 
             asr = voice_router.resolve_asr(turn_params.get("asr_provider"))
-            transcript = await asr.transcribe(pcm_bytes, sample_rate=16000, language="zh")
+            transcribe_kwargs: dict[str, Any] = {
+                "sample_rate": 16000,
+                "language": "zh",
+            }
+            try:
+                asr_sig = inspect.signature(asr.transcribe)
+                if "cancel_event" in asr_sig.parameters or any(
+                    param.kind == inspect.Parameter.VAR_KEYWORD
+                    for param in asr_sig.parameters.values()
+                ):
+                    transcribe_kwargs["cancel_event"] = cancel_event
+            except (TypeError, ValueError):
+                pass
+
+            asr_task = asyncio.create_task(
+                asr.transcribe(pcm_bytes, **transcribe_kwargs)
+            )
+            cancel_wait_task = asyncio.create_task(cancel_event.wait())
+            try:
+                done_tasks, _ = await asyncio.wait(
+                    {asr_task, cancel_wait_task},
+                    return_when=asyncio.FIRST_COMPLETED,
+                )
+                if cancel_wait_task in done_tasks or cancel_event.is_set():
+                    if not asr_task.done():
+                        asr_task.cancel()
+                    await asyncio.gather(asr_task, return_exceptions=True)
+                    await emit_interrupted()
+                    return
+                transcript = asr_task.result()
+            except BaseException:
+                if not asr_task.done():
+                    asr_task.cancel()
+                if not cancel_wait_task.done():
+                    cancel_wait_task.cancel()
+                await asyncio.gather(
+                    asr_task, cancel_wait_task, return_exceptions=True
+                )
+                raise
+            finally:
+                if not cancel_wait_task.done():
+                    cancel_wait_task.cancel()
+                await asyncio.gather(cancel_wait_task, return_exceptions=True)
+
             if cancel_event.is_set():
                 await emit_interrupted()
                 return
@@ -234,18 +278,23 @@ async def voice_ws(websocket: WebSocket) -> None:
 
             chat_req = _build_voice_chat_request(turn_params, transcript)
             tts = voice_router.resolve_tts(turn_params.get("tts_provider"))
-            voice_name = turn_params.get("voice") or settings.voice_tts_voice
+            voice_name = (
+                (turn_params.get("voice") or "").strip() or settings.voice_tts_voice
+            )
 
             sentence_buffer = ""
             tts_started = False
+            segment_index = 0
             done_payload: dict[str, Any] | None = None
 
             async def _speak_sentence(sentence_text: str) -> bool:
-                nonlocal tts_started
-                if not sentence_text.strip():
+                nonlocal tts_started, segment_index
+                clean_sentence = sentence_text.strip()
+                if not clean_sentence:
                     return True
+                segment_started = False
                 async for audio_chunk in tts.synthesize_stream(
-                    sentence_text,
+                    clean_sentence,
                     voice=voice_name,
                     cancel_event=cancel_event,
                 ):
@@ -265,6 +314,21 @@ async def voice_ws(websocket: WebSocket) -> None:
                         if not ok_start:
                             return False
                         tts_started = True
+                    if not segment_started:
+                        ok_segment = await safe_send_json(
+                            {
+                                "type": "tts_segment",
+                                "turnId": turn_id,
+                                "segmentIndex": segment_index,
+                                "codec": tts.codec,
+                                "sampleRate": tts.sample_rate,
+                                "text": clean_sentence,
+                            }
+                        )
+                        if not ok_segment:
+                            return False
+                        segment_index += 1
+                        segment_started = True
                     ok_bytes = await safe_send_bytes(audio_chunk)
                     if not ok_bytes:
                         return False

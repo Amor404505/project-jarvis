@@ -34,11 +34,16 @@ class Settings(BaseSettings):
     voice_enabled: bool = False
     voice_asr_provider: str = "auto"
     voice_asr_model: str = "small"
+    voice_asr_local_dir: str = ""
+    voice_asr_local_files_only: bool = False
     voice_asr_device: str = "cpu"
     voice_asr_compute_type: str = "int8"
+    voice_asr_beam_size: int = 1
+    voice_asr_vad_filter: bool = True
     voice_vad_provider: str = "silero"
     voice_tts_provider: str = "auto"
     voice_tts_voice: str = "zh-CN-XiaoxiaoNeural"
+    voice_tts_timeout_seconds: float = 15.0
     voice_max_turn_seconds: int = 60
 
 

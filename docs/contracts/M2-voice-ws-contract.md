@@ -62,6 +62,7 @@
   - `{"type": "tool", "turnId": "<uuid>", "data": {...}}`
   - `{"type": "confirmation", "turnId": "<uuid>", "data": {...}}`（敏感操作拦截卡片，仍须用户在屏幕点击批准）
   - `{"type": "tts_start", "turnId": "<uuid>", "codec": "audio/mpeg|audio/pcm", "sampleRate": 24000}`
+  - `{"type": "tts_segment", "turnId": "<uuid>", "segmentIndex": 0, "codec": "audio/mpeg|audio/pcm", "sampleRate": 24000, "text": "..."}`（每句合成音频帧发送前发出一次句级边界事件，解决多句 `Edge TTS` 独立 MP3 流拼接解码问题）
   - `{"type": "tts_end", "turnId": "<uuid>"}`
   - `{"type": "interrupted", "turnId": "<uuid>"}`
   - `{"type": "done", "turnId": "<uuid>", "data": {...}}`

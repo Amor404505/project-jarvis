@@ -1,18 +1,20 @@
-# Project JARVIS M2 语音引擎隔离依赖清单（Route B 起步候选）
+# Project JARVIS M2 语音引擎隔离依赖清单（Route B 精简零 PyTorch 方案，T-013 已批准并验证安装）
 # 注意：
-# 1. 本文件与基础 ai-service/requirements.txt 严格隔离，确保未安装语音引擎时核心文本服务可独立运行。
-# 2. T-010 阶段仅冻结清单与配置，严禁提前安装以下依赖或下载模型权重。
-# 3. T-013 真实引擎集成前，必须按协议重新核验对应代码与模型权重 License 并经 Human Supervisor 批准后安装。
+# 1. 本文件与基础 ai-service/requirements.txt 严格隔离，确保未启用语音时核心文本服务可独立运行。
+# 2. 不安装独立 PyTorch（torch）与独立 silero-vad 包，复用 faster-whisper 内置 Silero VAD ONNX 模型。
+# 3. edge-tts（LGPLv3）仅作为隔离可选插件，严禁作为唯一 TTS 强依赖。
 
-# VAD 语音活性检测（snakers4/silero-vad，MIT License）
-silero-vad>=5.1
+# 本地 ASR 与内置 Silero VAD ONNX（SYSTRAN/faster-whisper，MIT License）
+faster-whisper==1.2.1
+ctranslate2==4.9.2
+onnxruntime==1.32.0
+av==19.0.2
+huggingface-hub==2.6.0
+tokenizers==0.23.3
 
-# 本地 ASR 起步候选（SYSTRAN/faster-whisper，MIT License；CPU int8 小模型起步）
-faster-whisper>=1.1.0
+# 裸 PCM 16-bit 转 float32 数组（BSD-3-Clause）
+numpy==2.5.5
 
-# 隔离可选 TTS 插件（rany2/edge-tts，LGPL-3.0 / GPL 生态包；严禁作为唯一 TTS 强依赖）
-edge-tts>=6.1.12
-
-# 后续可替换候选（按需单独评估与授权，不在 M2 初期预装）：
-# - sherpa-onnx (Apache-2.0，纯 ONNX Runtime 流式 ASR/TTS)
-# - kokoro>=0.9.4 + misaki[zh] (Apache-2.0，需系统安装 espeak-ng，推荐关注 Kokoro-82M-v1.1-zh)
+# 隔离可选 TTS 插件（rany2/edge-tts，LGPLv3；仅作非唯一可选在线插件）
+edge-tts==7.4.2
+aiohttp==3.14.5
