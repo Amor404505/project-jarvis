@@ -1,0 +1,18 @@
+# Project JARVIS M2.5 知识库与 RAG 隔离依赖清单（T-017 已审查并验证安装）
+# 注意：
+# 1. 与基础 ai-service/requirements.txt 与语音 requirements-voice.txt 严格隔离兼容，零 PyTorch / 零 AGPL 依赖。
+# 2. 实际安装与兼容性验证环境：Windows 10 + Python 3.12.7 + numpy==2.5.5 + onnxruntime==1.32.0。
+
+# 本地嵌入式 / 可迁移向量检索（qdrant/qdrant-client，Apache-2.0）
+qdrant-client==1.20.0
+grpcio==1.86.0
+portalocker==4.4.2
+urllib3==2.8.0
+h2==4.4.1
+hpack==4.2.0
+hyperframe==6.1.0
+
+# 商用友好文档解析（规避 GNU AGPLv3 的 PyMuPDF）
+pypdf==7.3.1
+python-docx==1.2.0
+lxml==6.2.1
