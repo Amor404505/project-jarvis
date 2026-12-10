@@ -4,6 +4,7 @@ import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.jarvis.core.config.JarvisProperties;
 import com.jarvis.core.dto.ApiDtos.AiChatResponse;
+import com.jarvis.core.exception.AiErrorMessageResolver;
 import org.springframework.stereotype.Service;
 
 import java.io.BufferedReader;
@@ -139,5 +140,32 @@ public class AiClientService {
             throw new IllegalStateException("AI stream ended without a done payload");
         }
         return finalDone;
+    }
+
+    /**
+     * 调用 ai-service 模型测活接口。绝不记录包含 api_key 的请求内容或响应敏感信息。
+     */
+    public Map<String, Object> testModelProvider(Map<String, Object> payload) {
+        try {
+            String json = objectMapper.writeValueAsString(payload);
+            HttpRequest req = baseRequest("/v1/models/test", Duration.ofSeconds(30))
+                    .POST(HttpRequest.BodyPublishers.ofString(json, StandardCharsets.UTF_8))
+                    .build();
+            HttpResponse<String> resp = httpClient.send(req, HttpResponse.BodyHandlers.ofString(StandardCharsets.UTF_8));
+            if (resp.statusCode() >= 200 && resp.statusCode() < 300) {
+                return objectMapper.readValue(resp.body(), new TypeReference<>() {});
+            }
+            Map<String, Object> failed = new LinkedHashMap<>();
+            failed.put("healthy", false);
+            failed.put("status", "UNREACHABLE");
+            failed.put("message", "AI 服务测活返回 HTTP " + resp.statusCode());
+            return failed;
+        } catch (Exception e) {
+            Map<String, Object> unreachable = new LinkedHashMap<>();
+            unreachable.put("healthy", false);
+            unreachable.put("status", "UNREACHABLE");
+            unreachable.put("message", AiErrorMessageResolver.resolveMessage(e));
+            return unreachable;
+        }
     }
 }

@@ -9,7 +9,8 @@ public record JarvisProperties(
         long jwtExpirationMs,
         String aiServiceUrl,
         String aiInternalToken,
-        String corsAllowedOrigins
+        String corsAllowedOrigins,
+        String secretEncryptionKey
 ) {
     @ConstructorBinding
     public JarvisProperties {
@@ -21,6 +22,16 @@ public record JarvisProperties(
             String aiServiceUrl,
             String aiInternalToken
     ) {
-        this(jwtSecret, jwtExpirationMs, aiServiceUrl, aiInternalToken, null);
+        this(jwtSecret, jwtExpirationMs, aiServiceUrl, aiInternalToken, null, null);
+    }
+
+    public JarvisProperties(
+            String jwtSecret,
+            long jwtExpirationMs,
+            String aiServiceUrl,
+            String aiInternalToken,
+            String corsAllowedOrigins
+    ) {
+        this(jwtSecret, jwtExpirationMs, aiServiceUrl, aiInternalToken, corsAllowedOrigins, null);
     }
 }

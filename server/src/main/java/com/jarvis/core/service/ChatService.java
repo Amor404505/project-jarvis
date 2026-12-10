@@ -21,6 +21,7 @@ import com.jarvis.core.repository.TodoItemRepository;
 import com.jarvis.core.security.UserPrincipal;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -47,6 +48,7 @@ public class ChatService {
     private final AuditService auditService;
     private final AiClientService aiClientService;
     private final ObjectMapper objectMapper;
+    private final ModelManagementService modelManagementService;
 
     public ChatService(
             ConversationRepository conversationRepository,
@@ -58,6 +60,31 @@ public class ChatService {
             AiClientService aiClientService,
             ObjectMapper objectMapper
     ) {
+        this(
+                conversationRepository,
+                messageRepository,
+                memoryRepository,
+                todoRepository,
+                pendingActionRepository,
+                auditService,
+                aiClientService,
+                objectMapper,
+                null
+        );
+    }
+
+    @Autowired
+    public ChatService(
+            ConversationRepository conversationRepository,
+            ChatMessageRepository messageRepository,
+            MemoryItemRepository memoryRepository,
+            TodoItemRepository todoRepository,
+            PendingActionRepository pendingActionRepository,
+            AuditService auditService,
+            AiClientService aiClientService,
+            ObjectMapper objectMapper,
+            ModelManagementService modelManagementService
+    ) {
         this.conversationRepository = conversationRepository;
         this.messageRepository = messageRepository;
         this.memoryRepository = memoryRepository;
@@ -66,6 +93,7 @@ public class ChatService {
         this.auditService = auditService;
         this.aiClientService = aiClientService;
         this.objectMapper = objectMapper;
+        this.modelManagementService = modelManagementService;
     }
 
     public List<Conversation> listConversations(Long userId) {
@@ -215,6 +243,21 @@ public class ChatService {
         }
         if (req.model() != null && !req.model().isBlank()) {
             payload.put("model", req.model().trim());
+        }
+        if (modelManagementService != null) {
+            modelManagementService.resolveRuntimeProviderConfig(
+                    user.userId(),
+                    req.providerConfigId(),
+                    req.provider()
+            ).ifPresent(providerConfig -> {
+                payload.put("provider_config", providerConfig);
+                if (!payload.containsKey("provider")) {
+                    payload.put("provider", providerConfig.get("provider_code"));
+                }
+                if (!payload.containsKey("model")) {
+                    payload.put("model", providerConfig.get("model_name"));
+                }
+            });
         }
 
         return new PreparedChat(conv, payload);

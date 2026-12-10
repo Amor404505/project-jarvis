@@ -48,7 +48,7 @@
 | T-015 | M3 桌面端 | **预留编号（M3 Windows 桌面端基座）**：独立 Windows 桌面应用框架搭建与核心对话/语音接入 | — | `M2` | 未来 `desktop/` | **预留（未启动，严禁覆盖）** | — |
 | T-016 | M3 桌面伙伴 | **预留编号（M3 桌面悬浮小狗伙伴）**：基于用户提供真实小狗照片的自然动作状态机与桌面协同 | — | `T-015` | 未来 `desktop/` | **预留（未启动，严禁覆盖）** | — |
 | T-017 | M2.5 核心 | **基础调研、增量迁移与跨端契约**：开源评估归档（`qdrant-client`/`pypdf`/`python-docx`）、MySQL 8.4 增量 10 表迁移/回滚验证、隔离依赖 `requirements-rag.txt`、冻结 `M2.5-agent-models-rag-contract.md` | Coordinator + `@verifier` | `T-013-P3` | `docs/`、`ai-service/requirements-rag.txt`、`docs/db/` | **已验收通过并提交** | **GO（5 PASS / 1 Gate 核验后放行）** |
-| T-018 | M2.5 多模型 | **批次 D：多模型统一抽象、Provider 适配与后端安全托管**：`ModelCapabilities`、DeepSeek/OpenAI/Ollama 强化、API Key AES-GCM 加密与脱敏、模型 CRUD 与测活 API | `@backend` + `@ai` + `@verifier` | `T-017` | `server/`、`ai-service/` | **待启动** | — |
+| T-018 | M2.5 多模型 | **批次 D：多模型统一抽象、Provider 适配与后端安全托管**：`ModelCapabilities`、DeepSeek/OpenAI/Ollama 强化、API Key AES-GCM 加密与脱敏、模型 CRUD 与测活 API | `@backend` + `@ai` + `@verifier` | `T-017` | `server/`、`ai-service/` | **已验收通过并提交** | **GO（6 PASS / 0 FAIL）** |
 | T-019 | M2.5 多模型 | **批次 E：可解释智能路由、有限降级与 Token 使用统计**：按场景/能力/优先级选择模型、最多 1 次受限降级、`model_usage_logs` 落库与查询 API | `@backend` + `@ai` + `@verifier` | `T-018` | `server/`、`ai-service/` | **待启动** | — |
 | T-020 | M2.5 知识库 | **批次 F：知识库、文档解析与 RAG 混合检索**：PDF/DOCX/TXT/MD 安全解析、路径穿越防护、用户+KB 隔离、Qdrant+BM25 混合检索、来源引用与防 Prompt 注入护栏 | `@backend` + `@ai` + `@verifier` | `T-017` | `server/`、`ai-service/` | **待启动** | — |
 | T-021 | M2.5 Agent核心 | **批次 A+C：Agent 核心引擎、意图分流、DAG 规划与统一工具安全**：`FAST`/`COMPLEX_DAG` 分流、DAG 依赖/冲突/审批识别、暂停/恢复/取消/重试、工具注册表与循环/步数保护 | `@backend` + `@ai` + `@verifier` | `T-018, T-019, T-020` | `server/`、`ai-service/` | **待启动** | — |
@@ -89,6 +89,10 @@
 ---
 
 ## 4. 跨会话交接记录（按时间倒序）
+
+### 2026-12-10｜T-018｜多模型统一抽象、Provider 适配与 AES-GCM 安全托管验收通过（`Verifier GO`）
+- **核心交付**：`ai-service` 新增 `ModelCapabilities`、`RuntimeProviderConfig`、`TokenUsage`、`ModelTestRequest/Response` 与 `POST /v1/models/test`，`OpenAICompatProvider` 支持能力防错（`tools=False`/`streaming=False`）、`usage` 解析、401 脱敏与有限重试；`server` 新增 `ModelProviderEntity`、`ApiKeyCryptoService`（AES-256-GCM 12B 随机 IV + 拦截默认/示例口令 + `apiKeyMask` 脱敏）、`/api/models/providers/**` 全部接口与越权/路由置空保护，`ChatService` 注入嵌套 `capabilities` 与 `require_api_key`。
+- **实测与复核闭环**：初审发现 Java→Python `capabilities` 平铺键失配后双端快速对齐并补测；复核 **6/6 PASS（GO）**，`ai-service pytest 30/30`、`mvn test 21/21`、`npm run build 0 error`。
 
 ### 2026-12-10｜T-017｜M2.5 开源调研、MySQL 增量迁移与跨端契约就位（`Verifier GO`）
 - **前置收尾与编号预留**：工作区既有的 `deploy/` 控制台（`ca41bba`）与 `T-013-P3` 文档（`6b949d0`）均已显式本地提交；明确预留 `T-014`（Web 语音）与 `T-015`–`T-016`（M3 桌面端与真实小狗），M2.5 专项正式排定 `T-017`–`T-024`。

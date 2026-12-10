@@ -13,7 +13,10 @@ from app.models.schemas import (
     ChatRequest,
     ChatResponse,
     HealthResponse,
+    ModelTestRequest,
+    ModelTestResponse,
     ProviderInfo,
+    RuntimeProviderConfig,
 )
 from app.orchestrator import (
     run_chat,
@@ -53,6 +56,33 @@ async def list_providers(
 ) -> list[ProviderInfo]:
     _verify_internal_token(x_internal_token)
     return model_router.list_providers()
+
+
+@app.post("/v1/models/test", response_model=ModelTestResponse)
+async def test_model_connection(
+    req: ModelTestRequest,
+    x_internal_token: str | None = Header(default=None),
+) -> ModelTestResponse:
+    _verify_internal_token(x_internal_token)
+    runtime_cfg = RuntimeProviderConfig(
+        provider_code=req.provider_code,
+        base_url=req.base_url,
+        api_key=req.api_key,
+        model_name=req.model_name,
+        require_api_key=req.require_api_key,
+        temperature=req.temperature,
+        capabilities=req.capabilities,
+    )
+    provider = model_router.build_runtime_provider(runtime_cfg)
+    result = await provider.test_connection(model=req.model_name)
+    return ModelTestResponse(
+        ok=bool(result.get("ok", False)),
+        provider=str(result.get("provider") or provider.name),
+        model=str(result.get("model") or req.model_name or provider.default_model),
+        latency_ms=int(result.get("latency_ms") or 0),
+        message=str(result.get("message") or ""),
+        capabilities=provider.capabilities,
+    )
 
 
 @app.post("/v1/chat", response_model=ChatResponse)

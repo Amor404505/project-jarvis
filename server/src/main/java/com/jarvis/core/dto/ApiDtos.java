@@ -1,8 +1,11 @@
 package com.jarvis.core.dto;
 
+import com.fasterxml.jackson.annotation.JsonCreator;
+import com.fasterxml.jackson.annotation.JsonIgnoreProperties;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.Size;
 
+import java.time.Instant;
 import java.util.List;
 import java.util.Map;
 
@@ -34,8 +37,16 @@ public final class ApiDtos {
             Long conversationId,
             @NotBlank(message = "消息内容不能为空") String message,
             String provider,
-            String model
-    ) {}
+            String model,
+            Long providerConfigId
+    ) {
+        @JsonCreator
+        public ChatSendRequest {}
+
+        public ChatSendRequest(Long conversationId, String message, String provider, String model) {
+            this(conversationId, message, provider, model, null);
+        }
+    }
 
     public record TodoCreateRequest(
             @NotBlank(message = "待办标题不能为空")
@@ -73,6 +84,7 @@ public final class ApiDtos {
             Map<String, Object> arguments
     ) {}
 
+    @JsonIgnoreProperties(ignoreUnknown = true)
     public record AiChatResponse(
             String reply,
             String provider,
@@ -93,4 +105,88 @@ public final class ApiDtos {
     ) {}
 
     public record WsTicketResponse(String ticket, long expiresInSeconds) {}
+
+    public record ModelProviderCreateRequest(
+            @NotBlank(message = "模型提供商标识不能为空")
+            @Size(max = 32, message = "模型提供商标识长度不能超过 32 个字符")
+            String providerCode,
+            @NotBlank(message = "显示名称不能为空")
+            @Size(max = 64, message = "显示名称长度不能超过 64 个字符")
+            String displayName,
+            @NotBlank(message = "接口地址不能为空")
+            @Size(max = 255, message = "接口地址长度不能超过 255 个字符")
+            String baseUrl,
+            @NotBlank(message = "模型名称不能为空")
+            @Size(max = 96, message = "模型名称长度不能超过 96 个字符")
+            String modelName,
+            @Size(max = 512, message = "API Key 长度不能超过 512 个字符")
+            String apiKey,
+            Double temperature,
+            Integer maxTokens,
+            Boolean supportsStreaming,
+            Boolean supportsTools,
+            Boolean supportsVision,
+            Boolean supportsJson,
+            Boolean enabled,
+            Boolean isDefault,
+            Integer priority,
+            Boolean systemLevel
+    ) {}
+
+    public record ModelProviderUpdateRequest(
+            @Size(max = 32, message = "模型提供商标识长度不能超过 32 个字符")
+            String providerCode,
+            @Size(max = 64, message = "显示名称长度不能超过 64 个字符")
+            String displayName,
+            @Size(max = 255, message = "接口地址长度不能超过 255 个字符")
+            String baseUrl,
+            @Size(max = 96, message = "模型名称长度不能超过 96 个字符")
+            String modelName,
+            @Size(max = 512, message = "API Key 长度不能超过 512 个字符")
+            String apiKey,
+            Boolean clearApiKey,
+            Double temperature,
+            Integer maxTokens,
+            Boolean supportsStreaming,
+            Boolean supportsTools,
+            Boolean supportsVision,
+            Boolean supportsJson,
+            Boolean enabled,
+            Boolean isDefault,
+            Integer priority
+    ) {}
+
+    public record ModelProviderView(
+            Long id,
+            Long ownerUserId,
+            String providerCode,
+            String displayName,
+            String baseUrl,
+            String modelName,
+            boolean hasApiKey,
+            String apiKeyMask,
+            double temperature,
+            Integer maxTokens,
+            boolean supportsStreaming,
+            boolean supportsTools,
+            boolean supportsVision,
+            boolean supportsJson,
+            boolean enabled,
+            boolean isDefault,
+            int priority,
+            String lastCheckStatus,
+            String lastCheckMessage,
+            Instant lastCheckedAt,
+            Instant createdAt,
+            Instant updatedAt
+    ) {}
+
+    public record ModelTestResultView(
+            boolean healthy,
+            String status,
+            String message,
+            Integer latencyMs,
+            Instant checkedAt,
+            ModelProviderView provider
+    ) {}
 }

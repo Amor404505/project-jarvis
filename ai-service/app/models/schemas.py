@@ -37,6 +37,60 @@ class PendingConfirmation(BaseModel):
     arguments: dict[str, Any] = Field(default_factory=dict)
 
 
+class ModelCapabilities(BaseModel):
+    """Declared capabilities of a model provider/model instance."""
+
+    streaming: bool = True
+    tools: bool = True
+    vision: bool = False
+    json_mode: bool = True
+    max_context_tokens: int = 64000
+
+
+class RuntimeProviderConfig(BaseModel):
+    """Per-request dynamic provider configuration supplied by the backend."""
+
+    provider_code: str = "openai_compat"
+    base_url: str = ""
+    api_key: str = ""
+    model_name: str
+    require_api_key: bool = True
+    temperature: float = 0.7
+    max_tokens: Optional[int] = None
+    capabilities: Optional[ModelCapabilities] = None
+
+
+class ModelTestRequest(BaseModel):
+    """Payload for testing connectivity against a model provider endpoint."""
+
+    provider_code: str = "openai_compat"
+    base_url: str = ""
+    api_key: str = ""
+    model_name: str
+    require_api_key: bool = True
+    temperature: float = 0.7
+    capabilities: Optional[ModelCapabilities] = None
+
+
+class ModelTestResponse(BaseModel):
+    """Connectivity and capability probe result for a model provider."""
+
+    ok: bool
+    provider: str
+    model: str
+    latency_ms: int
+    message: str
+    capabilities: ModelCapabilities = Field(default_factory=ModelCapabilities)
+
+
+class TokenUsage(BaseModel):
+    """Aggregated token consumption across reasoning rounds."""
+
+    prompt_tokens: int = 0
+    completion_tokens: int = 0
+    total_tokens: int = 0
+
+
 class ChatRequest(BaseModel):
     """Chat request from Spring Boot main backend."""
 
@@ -49,6 +103,8 @@ class ChatRequest(BaseModel):
     todos: list[dict[str, Any]] = Field(default_factory=list)
     provider: Optional[str] = None
     model: Optional[str] = None
+    provider_config: Optional[RuntimeProviderConfig] = None
+    temperature: Optional[float] = None
 
 
 class ChatResponse(BaseModel):
@@ -60,6 +116,7 @@ class ChatResponse(BaseModel):
     tool_calls: list[ToolCallRecord] = Field(default_factory=list)
     side_effects: list[SideEffectAction] = Field(default_factory=list)
     pending_confirmations: list[PendingConfirmation] = Field(default_factory=list)
+    usage: TokenUsage = Field(default_factory=TokenUsage)
 
 
 class ProviderInfo(BaseModel):
@@ -69,6 +126,9 @@ class ProviderInfo(BaseModel):
     model: str
     configured: bool
     active_by_default: bool
+    capabilities: ModelCapabilities = Field(default_factory=ModelCapabilities)
+    enabled: bool = True
+    priority: int = 100
 
 
 class HealthResponse(BaseModel):

@@ -13,5 +13,6 @@ spring:
 jarvis:
   jwt-secret: test-secret-key-with-more-than-32-characters-123456
   jwt-expiration-ms: 3600000
+  secret-encryption-key: test-aes-gcm-secret-encryption-key-32b
   ai-service-url: http://127.0.0.1:8001
   ai-internal-token: test-token
