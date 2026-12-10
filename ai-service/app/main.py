@@ -1,10 +1,27 @@
-from fastapi import FastAPI, Header, HTTPException
+import asyncio
+from collections import OrderedDict
+import json
+from typing import Any
+
+from fastapi import FastAPI, Header, HTTPException, WebSocket, WebSocketDisconnect
 from fastapi.responses import StreamingResponse
 
 from app.config import settings
-from app.models.schemas import ChatRequest, ChatResponse, HealthResponse, ProviderInfo
-from app.orchestrator import run_chat, stream_chat
+from app.models.schemas import (
+    ChatMessage,
+    ChatRequest,
+    ChatResponse,
+    HealthResponse,
+    ProviderInfo,
+)
+from app.orchestrator import (
+    run_chat,
+    split_complete_sentences,
+    stream_chat,
+    stream_chat_voice,
+)
 from app.providers.router import model_router
+from app.voice.router import voice_router
 
 app = FastAPI(
     title="Project JARVIS AI Service",
@@ -63,3 +80,510 @@ async def chat_stream(
             "X-Accel-Buffering": "no",
         },
     )
+
+
+MAX_SEEN_TURN_IDS = 1000
+
+
+def _build_voice_chat_request(turn_params: dict[str, Any], transcript: str) -> ChatRequest:
+    """Build a ChatRequest from start_turn context parameters and ASR transcript."""
+    raw_messages = turn_params.get("messages") or []
+    chat_messages: list[ChatMessage] = []
+    for item in raw_messages:
+        if isinstance(item, ChatMessage):
+            chat_messages.append(item)
+        elif isinstance(item, dict):
+            chat_messages.append(ChatMessage.model_validate(item))
+    chat_messages.append(ChatMessage(role="user", content=transcript))
+
+    user_id_val = turn_params.get("user_id")
+    user_id = int(user_id_val) if user_id_val is not None else 0
+    username = str(turn_params.get("username") or "voice-user")
+    user_role = str(turn_params.get("user_role") or "MEMBER")
+
+    conv_id_val = turn_params.get("conversationId")
+    conversation_id = int(conv_id_val) if conv_id_val is not None else None
+
+    memories = [str(m) for m in (turn_params.get("memories") or [])]
+    todos = [dict(t) for t in (turn_params.get("todos") or []) if isinstance(t, dict)]
+
+    raw_provider = turn_params.get("provider")
+    provider = str(raw_provider).strip() or None if raw_provider is not None else None
+
+    raw_model = turn_params.get("model")
+    model = str(raw_model).strip() or None if raw_model is not None else None
+
+    return ChatRequest(
+        user_id=user_id,
+        username=username,
+        user_role=user_role,
+        conversation_id=conversation_id,
+        messages=chat_messages,
+        memories=memories,
+        todos=todos,
+        provider=provider,
+        model=model,
+    )
+
+
+@app.websocket("/v1/voice/ws")
+async def voice_ws(websocket: WebSocket) -> None:
+    """Full-duplex WebSocket endpoint for streaming ASR -> LLM -> TTS with barge-in."""
+    expected = settings.ai_internal_token.strip()
+    if expected and websocket.headers.get("x-internal-token") != expected:
+        await websocket.close(code=1008, reason="Invalid internal service token")
+        return
+
+    await websocket.accept()
+
+    send_lock = asyncio.Lock()
+    seen_turn_ids: OrderedDict[str, None] = OrderedDict()
+    listening_turn_id: str | None = None
+    listening_params: dict[str, Any] | None = None
+    audio_buffer = bytearray()
+    max_turn_bytes = max(1, settings.voice_max_turn_seconds) * 16000 * 2
+
+    active_turn_id: str | None = None
+    active_cancel_event: asyncio.Event | None = None
+    active_task: asyncio.Task[None] | None = None
+
+    async def safe_send_json(payload: dict[str, Any]) -> bool:
+        try:
+            async with send_lock:
+                await websocket.send_json(payload)
+            return True
+        except (WebSocketDisconnect, RuntimeError):
+            return False
+
+    async def safe_send_bytes(data: bytes) -> bool:
+        try:
+            async with send_lock:
+                await websocket.send_bytes(data)
+            return True
+        except (WebSocketDisconnect, RuntimeError):
+            return False
+
+    async def _cancel_running_turn() -> None:
+        nonlocal active_task, active_cancel_event, active_turn_id
+        if active_task is not None and not active_task.done():
+            if active_cancel_event is not None:
+                active_cancel_event.set()
+            try:
+                await asyncio.wait_for(active_task, timeout=0.5)
+            except asyncio.TimeoutError:
+                active_task.cancel()
+                try:
+                    await active_task
+                except (asyncio.CancelledError, Exception):
+                    pass
+            except (asyncio.CancelledError, Exception):
+                pass
+        active_task = None
+        active_cancel_event = None
+        active_turn_id = None
+
+    async def _process_voice_turn(
+        turn_id: str,
+        pcm_bytes: bytes,
+        turn_params: dict[str, Any],
+        cancel_event: asyncio.Event,
+    ) -> None:
+        nonlocal active_turn_id, active_cancel_event, active_task
+        interrupted_sent = False
+
+        async def emit_interrupted() -> None:
+            nonlocal interrupted_sent
+            if not interrupted_sent:
+                interrupted_sent = True
+                await safe_send_json({"type": "interrupted", "turnId": turn_id})
+
+        try:
+            if cancel_event.is_set():
+                await emit_interrupted()
+                return
+
+            if not pcm_bytes:
+                await safe_send_json(
+                    {
+                        "type": "error",
+                        "turnId": turn_id,
+                        "message": "未收到有效语音数据",
+                    }
+                )
+                return
+
+            asr = voice_router.resolve_asr(turn_params.get("asr_provider"))
+            transcript = await asr.transcribe(pcm_bytes, sample_rate=16000, language="zh")
+            if cancel_event.is_set():
+                await emit_interrupted()
+                return
+
+            if not transcript or not transcript.strip():
+                await safe_send_json(
+                    {
+                        "type": "error",
+                        "turnId": turn_id,
+                        "message": "未识别到有效语音内容",
+                    }
+                )
+                return
+
+            await safe_send_json(
+                {"type": "asr_final", "turnId": turn_id, "text": transcript}
+            )
+
+            chat_req = _build_voice_chat_request(turn_params, transcript)
+            tts = voice_router.resolve_tts(turn_params.get("tts_provider"))
+            voice_name = turn_params.get("voice") or settings.voice_tts_voice
+
+            sentence_buffer = ""
+            tts_started = False
+            done_payload: dict[str, Any] | None = None
+
+            async def _speak_sentence(sentence_text: str) -> bool:
+                nonlocal tts_started
+                if not sentence_text.strip():
+                    return True
+                async for audio_chunk in tts.synthesize_stream(
+                    sentence_text,
+                    voice=voice_name,
+                    cancel_event=cancel_event,
+                ):
+                    if cancel_event.is_set():
+                        return False
+                    if not audio_chunk:
+                        continue
+                    if not tts_started:
+                        ok_start = await safe_send_json(
+                            {
+                                "type": "tts_start",
+                                "turnId": turn_id,
+                                "codec": tts.codec,
+                                "sampleRate": tts.sample_rate,
+                            }
+                        )
+                        if not ok_start:
+                            return False
+                        tts_started = True
+                    ok_bytes = await safe_send_bytes(audio_chunk)
+                    if not ok_bytes:
+                        return False
+                return not cancel_event.is_set()
+
+            async for event_name, payload in stream_chat_voice(
+                chat_req, cancel_event=cancel_event
+            ):
+                if event_name == "interrupted":
+                    await emit_interrupted()
+                    return
+                if event_name == "tool":
+                    await safe_send_json(
+                        {"type": "tool", "turnId": turn_id, "data": payload}
+                    )
+                elif event_name == "confirmation":
+                    await safe_send_json(
+                        {"type": "confirmation", "turnId": turn_id, "data": payload}
+                    )
+                elif event_name == "token":
+                    text_chunk = payload.get("text", "")
+                    if text_chunk:
+                        await safe_send_json(
+                            {"type": "llm_token", "turnId": turn_id, "text": text_chunk}
+                        )
+                        sentence_buffer += text_chunk
+                        sentences, sentence_buffer = split_complete_sentences(
+                            sentence_buffer
+                        )
+                        for sentence in sentences:
+                            if not await _speak_sentence(sentence):
+                                await emit_interrupted()
+                                return
+                elif event_name == "done":
+                    done_payload = payload
+
+            if cancel_event.is_set():
+                await emit_interrupted()
+                return
+
+            if sentence_buffer.strip():
+                if not await _speak_sentence(sentence_buffer.strip()):
+                    await emit_interrupted()
+                    return
+
+            if cancel_event.is_set():
+                await emit_interrupted()
+                return
+
+            if tts_started:
+                await safe_send_json({"type": "tts_end", "turnId": turn_id})
+
+            if done_payload is not None:
+                await safe_send_json(
+                    {"type": "done", "turnId": turn_id, "data": done_payload}
+                )
+        except asyncio.CancelledError:
+            raise
+        except Exception as exc:
+            await safe_send_json(
+                {
+                    "type": "error",
+                    "turnId": turn_id,
+                    "message": f"语音处理异常：{exc}",
+                }
+            )
+        finally:
+            if active_turn_id == turn_id:
+                active_turn_id = None
+                active_cancel_event = None
+                active_task = None
+
+    try:
+        while True:
+            message = await websocket.receive()
+            if message.get("type") == "websocket.disconnect":
+                break
+
+            raw_bytes = message.get("bytes")
+            if raw_bytes is not None:
+                if listening_turn_id is None:
+                    await safe_send_json(
+                        {
+                            "type": "error",
+                            "turnId": active_turn_id or "",
+                            "message": "请先发送 start_turn 开始语音回合",
+                        }
+                    )
+                    continue
+
+                if len(audio_buffer) + len(raw_bytes) > max_turn_bytes:
+                    exceeded_turn_id = listening_turn_id
+                    audio_buffer.clear()
+                    listening_turn_id = None
+                    listening_params = None
+                    await safe_send_json(
+                        {
+                            "type": "error",
+                            "turnId": exceeded_turn_id,
+                            "message": "单轮语音时长超过限制",
+                        }
+                    )
+                    continue
+
+                audio_buffer.extend(raw_bytes)
+                continue
+
+            raw_text = message.get("text")
+            if raw_text is None:
+                continue
+
+            try:
+                payload = json.loads(raw_text)
+            except json.JSONDecodeError:
+                await safe_send_json(
+                    {
+                        "type": "error",
+                        "turnId": "",
+                        "message": "消息格式错误，请发送合法的 JSON 对象",
+                    }
+                )
+                continue
+
+            if not isinstance(payload, dict):
+                await safe_send_json(
+                    {
+                        "type": "error",
+                        "turnId": "",
+                        "message": "消息格式错误，请发送 JSON 对象",
+                    }
+                )
+                continue
+
+            msg_type = payload.get("type")
+            if not isinstance(msg_type, str) or not msg_type.strip():
+                await safe_send_json(
+                    {
+                        "type": "error",
+                        "turnId": str(payload.get("turnId") or ""),
+                        "message": "缺少消息类型 type 字段",
+                    }
+                )
+                continue
+
+            msg_type = msg_type.strip()
+
+            if msg_type == "ping":
+                await safe_send_json({"type": "pong"})
+                continue
+
+            if msg_type == "start_turn":
+                turn_id = payload.get("turnId")
+                if not isinstance(turn_id, str) or not turn_id.strip():
+                    await safe_send_json(
+                        {
+                            "type": "error",
+                            "turnId": "",
+                            "message": "缺少有效的 turnId",
+                        }
+                    )
+                    continue
+                turn_id = turn_id.strip()
+
+                if turn_id in seen_turn_ids:
+                    await safe_send_json(
+                        {
+                            "type": "error",
+                            "turnId": turn_id,
+                            "message": "重复的 turnId 请求，已忽略",
+                        }
+                    )
+                    continue
+
+                # Validate optional context collections before altering turn state.
+                for list_field in ("messages", "memories", "todos"):
+                    val = payload.get(list_field)
+                    if val is not None and not isinstance(val, list):
+                        await safe_send_json(
+                            {
+                                "type": "error",
+                                "turnId": turn_id,
+                                "message": f"参数 {list_field} 格式错误，应为数组",
+                            }
+                        )
+                        break
+                else:
+                    seen_turn_ids[turn_id] = None
+                    if len(seen_turn_ids) > MAX_SEEN_TURN_IDS:
+                        seen_turn_ids.popitem(last=False)
+
+                    await _cancel_running_turn()
+
+                    listening_turn_id = turn_id
+                    audio_buffer.clear()
+                    listening_params = {
+                        "conversationId": payload.get("conversationId"),
+                        "mode": payload.get("mode"),
+                        "provider": payload.get("provider"),
+                        "model": payload.get("model"),
+                        "user_id": payload.get("user_id"),
+                        "username": payload.get("username"),
+                        "user_role": payload.get("user_role"),
+                        "messages": payload.get("messages"),
+                        "memories": payload.get("memories"),
+                        "todos": payload.get("todos"),
+                        "asr_provider": payload.get("asr_provider"),
+                        "tts_provider": payload.get("tts_provider"),
+                        "voice": payload.get("voice"),
+                    }
+                continue
+
+            if msg_type == "end_utterance":
+                turn_id = payload.get("turnId")
+                if not isinstance(turn_id, str) or not turn_id.strip():
+                    await safe_send_json(
+                        {
+                            "type": "error",
+                            "turnId": "",
+                            "message": "缺少有效的 turnId",
+                        }
+                    )
+                    continue
+                turn_id = turn_id.strip()
+
+                if listening_turn_id is None or turn_id != listening_turn_id:
+                    await safe_send_json(
+                        {
+                            "type": "error",
+                            "turnId": turn_id,
+                            "message": "当前没有匹配的活跃语音回合，请先发送 start_turn",
+                        }
+                    )
+                    continue
+
+                pcm_bytes = bytes(audio_buffer)
+                turn_params = listening_params or {}
+                listening_turn_id = None
+                listening_params = None
+                audio_buffer.clear()
+
+                await _cancel_running_turn()
+
+                cancel_event = asyncio.Event()
+                active_turn_id = turn_id
+                active_cancel_event = cancel_event
+                active_task = asyncio.create_task(
+                    _process_voice_turn(turn_id, pcm_bytes, turn_params, cancel_event)
+                )
+                continue
+
+            if msg_type in ("barge_in", "cancel"):
+                turn_id = payload.get("turnId")
+                if turn_id is not None and not isinstance(turn_id, str):
+                    await safe_send_json(
+                        {
+                            "type": "error",
+                            "turnId": "",
+                            "message": "turnId 格式错误",
+                        }
+                    )
+                    continue
+
+                if active_task is not None and not active_task.done():
+                    if not turn_id or turn_id == active_turn_id:
+                        if active_cancel_event is not None:
+                            active_cancel_event.set()
+                    else:
+                        await safe_send_json(
+                            {
+                                "type": "error",
+                                "turnId": turn_id,
+                                "message": "未找到匹配的运行中语音回合",
+                            }
+                        )
+                elif listening_turn_id is not None:
+                    if not turn_id or turn_id == listening_turn_id:
+                        cancelled_id = listening_turn_id
+                        listening_turn_id = None
+                        listening_params = None
+                        audio_buffer.clear()
+                        await safe_send_json(
+                            {"type": "interrupted", "turnId": cancelled_id}
+                        )
+                    else:
+                        await safe_send_json(
+                            {
+                                "type": "error",
+                                "turnId": turn_id,
+                                "message": "未找到匹配的活跃语音回合",
+                            }
+                        )
+                elif turn_id and turn_id in seen_turn_ids:
+                    # Stale barge_in/cancel for an already finished turn; ignore cleanly.
+                    continue
+                else:
+                    await safe_send_json(
+                        {
+                            "type": "error",
+                            "turnId": turn_id or "",
+                            "message": "当前没有可中断的语音回合",
+                        }
+                    )
+                continue
+
+            await safe_send_json(
+                {
+                    "type": "error",
+                    "turnId": str(payload.get("turnId") or ""),
+                    "message": f"未知的消息类型：{msg_type}",
+                }
+            )
+    except WebSocketDisconnect:
+        pass
+    finally:
+        if active_cancel_event is not None:
+            active_cancel_event.set()
+        if active_task is not None and not active_task.done():
+            active_task.cancel()
+            try:
+                await active_task
+            except (asyncio.CancelledError, Exception):
+                pass

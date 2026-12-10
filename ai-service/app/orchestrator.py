@@ -1,3 +1,4 @@
+import asyncio
 import json
 from typing import Any, AsyncIterator
 
@@ -199,6 +200,140 @@ async def stream_chat(req: ChatRequest) -> AsyncIterator[str]:
         full_reply = "".join(full_reply_parts)
 
     yield _sse_event(
+        "done",
+        ChatResponse(
+            reply=full_reply,
+            provider=provider.name,
+            model=model_name,
+            tool_calls=tool_records,
+            side_effects=side_effects,
+            pending_confirmations=pending_confirmations,
+        ).model_dump(),
+    )
+
+
+SENTENCE_ENDINGS = frozenset("。！？!?\n；;")
+
+
+def split_complete_sentences(buffer: str) -> tuple[list[str], str]:
+    """Split buffered LLM tokens into complete sentences along natural punctuation."""
+    sentences: list[str] = []
+    start = 0
+    idx = 0
+    length = len(buffer)
+
+    while idx < length:
+        if buffer[idx] in SENTENCE_ENDINGS:
+            end = idx + 1
+            while end < length and buffer[end] in SENTENCE_ENDINGS:
+                end += 1
+            segment = buffer[start:end].strip()
+            if segment:
+                sentences.append(segment)
+            start = end
+            idx = end
+        else:
+            idx += 1
+
+    return sentences, buffer[start:]
+
+
+def _is_cancelled(cancel_event: asyncio.Event | None) -> bool:
+    return cancel_event is not None and cancel_event.is_set()
+
+
+async def stream_chat_voice(
+    req: ChatRequest,
+    cancel_event: asyncio.Event | None = None,
+) -> AsyncIterator[tuple[str, Any]]:
+    """Stream voice-turn events with cooperative cancellation for barge-in."""
+    if _is_cancelled(cancel_event):
+        yield ("interrupted", {"cancelled": True})
+        return
+
+    provider: ModelProvider = model_router.resolve(req.provider)
+    model_name = req.model or provider.default_model
+    yield ("meta", {"provider": provider.name, "model": model_name})
+
+    messages = build_message_list(req)
+    tool_records: list[ToolCallRecord] = []
+    side_effects: list[SideEffectAction] = []
+    pending_confirmations: list[PendingConfirmation] = []
+
+    direct_reply: str | None = None
+    for _ in range(3):
+        if _is_cancelled(cancel_event):
+            yield ("interrupted", {"cancelled": True})
+            return
+
+        result = await provider.complete(
+            messages=messages,
+            tools=TOOL_SCHEMAS,
+            model=model_name,
+        )
+        if _is_cancelled(cancel_event):
+            yield ("interrupted", {"cancelled": True})
+            return
+
+        if not result.tool_calls:
+            direct_reply = result.content
+            break
+
+        messages.append(
+            {
+                "role": "assistant",
+                "content": result.content or "",
+                "tool_calls": result.tool_calls,
+            }
+        )
+        round_records, round_pending = await _run_tool_round(
+            result.tool_calls,
+            req,
+            messages,
+            tool_records,
+            side_effects,
+            pending_confirmations,
+        )
+        if _is_cancelled(cancel_event):
+            yield ("interrupted", {"cancelled": True})
+            return
+
+        for rec in round_records:
+            if _is_cancelled(cancel_event):
+                yield ("interrupted", {"cancelled": True})
+                return
+            yield ("tool", rec.model_dump())
+
+        for pend in round_pending:
+            if _is_cancelled(cancel_event):
+                yield ("interrupted", {"cancelled": True})
+                return
+            yield ("confirmation", pend.model_dump())
+
+    if direct_reply is not None:
+        full_reply = direct_reply
+        step = 16
+        for i in range(0, len(full_reply), step):
+            if _is_cancelled(cancel_event):
+                yield ("interrupted", {"cancelled": True})
+                return
+            yield ("token", {"text": full_reply[i : i + step]})
+            await asyncio.sleep(0)
+    else:
+        full_reply_parts: list[str] = []
+        async for chunk in provider.stream_text(messages=messages, model=model_name):
+            if _is_cancelled(cancel_event):
+                yield ("interrupted", {"cancelled": True})
+                return
+            full_reply_parts.append(chunk)
+            yield ("token", {"text": chunk})
+        full_reply = "".join(full_reply_parts)
+
+    if _is_cancelled(cancel_event):
+        yield ("interrupted", {"cancelled": True})
+        return
+
+    yield (
         "done",
         ChatResponse(
             reply=full_reply,
