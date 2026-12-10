@@ -91,4 +91,6 @@ public final class ApiDtos {
             List<AiToolCall> toolCalls,
             List<Map<String, Object>> pendingActions
     ) {}
+
+    public record WsTicketResponse(String ticket, long expiresInSeconds) {}
 }

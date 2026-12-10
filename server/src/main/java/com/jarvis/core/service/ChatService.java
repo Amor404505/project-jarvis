@@ -312,5 +312,86 @@ public class ChatService {
         }
     }
 
+    @Transactional(readOnly = true)
+    public PreparedVoiceContext loadVoiceContext(UserPrincipal user, Long requestedConversationId) {
+        List<Map<String, String>> aiMessages = List.of();
+        if (requestedConversationId != null) {
+            Conversation conv = conversationRepository.findByIdAndUserId(requestedConversationId, user.userId())
+                    .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "会话不存在"));
+            List<ChatMessage> history = messageRepository.findByConversationIdOrderByIdAsc(conv.getId());
+            int start = Math.max(0, history.size() - 20);
+            aiMessages = history.subList(start, history.size()).stream()
+                    .map(m -> Map.of("role", m.getRole(), "content", m.getContent()))
+                    .toList();
+        }
+
+        List<String> memories = memoryRepository.findByUserIdOrderByCreatedAtDesc(user.userId()).stream()
+                .limit(15)
+                .map(m -> "[" + m.getCategory() + "] " + m.getContent())
+                .toList();
+
+        List<Map<String, Object>> todos = todoRepository.findByUserIdOrderByCreatedAtDesc(user.userId()).stream()
+                .limit(20)
+                .map(t -> {
+                    Map<String, Object> item = new LinkedHashMap<>();
+                    item.put("title", t.getTitle());
+                    item.put("priority", t.getPriority());
+                    item.put("completed", t.isCompleted());
+                    return item;
+                })
+                .toList();
+
+        return new PreparedVoiceContext(requestedConversationId, aiMessages, memories, todos);
+    }
+
+    @Transactional
+    public Conversation persistVoiceUserTurn(UserPrincipal user, Long conversationId, String transcript) {
+        String trimmed = transcript != null ? transcript.trim() : "";
+        if (trimmed.isEmpty()) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "语音识别文本不能为空");
+        }
+
+        Conversation conv;
+        if (conversationId != null) {
+            conv = conversationRepository.findByIdAndUserId(conversationId, user.userId())
+                    .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "会话不存在"));
+        } else {
+            conv = new Conversation();
+            conv.setUserId(user.userId());
+            conv.setTitle(trimmed.length() > 28 ? trimmed.substring(0, 28) + "..." : trimmed);
+            conv = conversationRepository.save(conv);
+        }
+
+        ChatMessage userMsg = new ChatMessage();
+        userMsg.setConversationId(conv.getId());
+        userMsg.setRole("user");
+        userMsg.setContent(trimmed);
+        messageRepository.save(userMsg);
+
+        conv.setUpdatedAt(Instant.now());
+        return conversationRepository.save(conv);
+    }
+
+    @Transactional
+    public List<Map<String, Object>> finalizeVoiceTurn(
+            UserPrincipal user,
+            Long conversationId,
+            AiChatResponse aiResp
+    ) throws Exception {
+        if (conversationId == null) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "缺少有效的会话 ID");
+        }
+        Conversation conv = conversationRepository.findByIdAndUserId(conversationId, user.userId())
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "会话不存在"));
+        return finalizeChatTurn(user, conv, aiResp);
+    }
+
+    public record PreparedVoiceContext(
+            Long conversationId,
+            List<Map<String, String>> messages,
+            List<String> memories,
+            List<Map<String, Object>> todos
+    ) {}
+
     protected record PreparedChat(Conversation conversation, Map<String, Object> payload) {}
 }

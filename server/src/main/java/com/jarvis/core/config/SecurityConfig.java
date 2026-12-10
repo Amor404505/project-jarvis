@@ -42,7 +42,7 @@ public class SecurityConfig {
                 .securityContext(sc -> sc.securityContextRepository(securityContextRepository))
                 .authorizeHttpRequests(auth -> auth
                         .dispatcherTypeMatchers(DispatcherType.ERROR).permitAll()
-                        .requestMatchers("/api/health", "/api/auth/login", "/api/auth/register").permitAll()
+                        .requestMatchers("/api/health", "/api/auth/login", "/api/auth/register", "/api/voice/ws").permitAll()
                         .anyRequest().authenticated()
                 )
                 .addFilterBefore(jwtAuthFilter, UsernamePasswordAuthenticationFilter.class)
@@ -54,17 +54,22 @@ public class SecurityConfig {
         return new BCryptPasswordEncoder();
     }
 
-    @Bean
-    public CorsConfigurationSource corsConfigurationSource(JarvisProperties props) {
-        List<String> origins = props.corsAllowedOrigins() == null
+    public static List<String> resolveAllowedOrigins(JarvisProperties props) {
+        List<String> origins = (props == null || props.corsAllowedOrigins() == null)
                 ? List.of()
                 : Arrays.stream(props.corsAllowedOrigins().split(","))
                         .map(String::trim)
                         .filter(origin -> !origin.isEmpty() && !"*".equals(origin))
                         .toList();
         if (origins.isEmpty()) {
-            origins = List.of("http://localhost:5173", "http://127.0.0.1:5173");
+            return List.of("http://localhost:5173", "http://127.0.0.1:5173");
         }
+        return origins;
+    }
+
+    @Bean
+    public CorsConfigurationSource corsConfigurationSource(JarvisProperties props) {
+        List<String> origins = resolveAllowedOrigins(props);
         CorsConfiguration config = new CorsConfiguration();
         config.setAllowedOrigins(origins);
         config.setAllowedMethods(List.of("GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"));
