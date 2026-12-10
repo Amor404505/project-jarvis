@@ -14,6 +14,7 @@ import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.function.BiConsumer;
@@ -35,10 +36,14 @@ public class AiClientService {
     }
 
     private HttpRequest.Builder baseRequest(String path) {
+        return baseRequest(path, Duration.ofSeconds(90));
+    }
+
+    private HttpRequest.Builder baseRequest(String path, Duration timeout) {
         String base = props.aiServiceUrl().replaceAll("/+$", "");
         HttpRequest.Builder builder = HttpRequest.newBuilder()
                 .uri(URI.create(base + path))
-                .timeout(Duration.ofSeconds(90))
+                .timeout(timeout)
                 .header("Content-Type", "application/json");
         if (props.aiInternalToken() != null && !props.aiInternalToken().isBlank()) {
             builder.header("X-Internal-Token", props.aiInternalToken().trim());
@@ -48,14 +53,23 @@ public class AiClientService {
 
     public Map<String, Object> health() {
         try {
-            HttpRequest req = baseRequest("/health").GET().build();
+            HttpRequest req = baseRequest("/health", Duration.ofSeconds(5)).GET().build();
             HttpResponse<String> resp = httpClient.send(req, HttpResponse.BodyHandlers.ofString());
             if (resp.statusCode() >= 200 && resp.statusCode() < 300) {
                 return objectMapper.readValue(resp.body(), new TypeReference<>() {});
             }
-            return Map.of("status", "degraded", "httpStatus", resp.statusCode());
+            Map<String, Object> degraded = new LinkedHashMap<>();
+            degraded.put("status", "degraded");
+            degraded.put("httpStatus", resp.statusCode());
+            return degraded;
         } catch (Exception e) {
-            return Map.of("status", "unreachable", "error", e.getMessage());
+            Map<String, Object> unreachable = new LinkedHashMap<>();
+            unreachable.put("status", "unreachable");
+            String error = (e.getMessage() != null && !e.getMessage().isBlank())
+                    ? e.getMessage()
+                    : e.getClass().getSimpleName();
+            unreachable.put("error", error);
+            return unreachable;
         }
     }
 

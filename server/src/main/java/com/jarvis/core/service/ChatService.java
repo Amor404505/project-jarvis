@@ -12,12 +12,15 @@ import com.jarvis.core.entity.Conversation;
 import com.jarvis.core.entity.MemoryItem;
 import com.jarvis.core.entity.PendingAction;
 import com.jarvis.core.entity.TodoItem;
+import com.jarvis.core.exception.AiErrorMessageResolver;
 import com.jarvis.core.repository.ChatMessageRepository;
 import com.jarvis.core.repository.ConversationRepository;
 import com.jarvis.core.repository.MemoryItemRepository;
 import com.jarvis.core.repository.PendingActionRepository;
 import com.jarvis.core.repository.TodoItemRepository;
 import com.jarvis.core.security.UserPrincipal;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -33,6 +36,8 @@ import java.util.concurrent.CompletableFuture;
 
 @Service
 public class ChatService {
+
+    private static final Logger log = LoggerFactory.getLogger(ChatService.class);
 
     private final ConversationRepository conversationRepository;
     private final ChatMessageRepository messageRepository;
@@ -133,11 +138,14 @@ public class ChatService {
                 emitter.send(SseEmitter.event().name("done").data(objectMapper.writeValueAsString(donePayload)));
                 emitter.complete();
             } catch (Exception ex) {
+                log.error("流式对话处理失败: conversationId={}, userId={}", prepared.conversation().getId(), user.userId(), ex);
+                String safeMsg = AiErrorMessageResolver.resolveStreamError(ex);
                 boolean errorEventSent = false;
                 try {
-                    emitter.send(SseEmitter.event().name("error").data(Map.of("message", ex.getMessage() != null ? ex.getMessage() : "AI 服务调用失败")));
+                    emitter.send(SseEmitter.event().name("error").data(Map.of("message", safeMsg)));
                     errorEventSent = true;
-                } catch (Exception ignored) {
+                } catch (Exception sendEx) {
+                    log.debug("发送 SSE error 事件失败: conversationId={}", prepared.conversation().getId(), sendEx);
                 }
                 if (errorEventSent) {
                     emitter.complete();

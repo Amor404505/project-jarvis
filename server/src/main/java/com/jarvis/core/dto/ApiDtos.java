@@ -11,14 +11,19 @@ public final class ApiDtos {
     private ApiDtos() {}
 
     public record RegisterRequest(
-            @NotBlank @Size(min = 2, max = 32) String username,
-            @NotBlank @Size(min = 6, max = 64) String password,
-            @Size(max = 64) String displayName
+            @NotBlank(message = "用户名不能为空")
+            @Size(min = 2, max = 32, message = "用户名长度需在 2 到 32 个字符之间")
+            String username,
+            @NotBlank(message = "密码不能为空")
+            @Size(min = 6, max = 64, message = "密码长度需在 6 到 64 个字符之间")
+            String password,
+            @Size(max = 64, message = "昵称长度不能超过 64 个字符")
+            String displayName
     ) {}
 
     public record LoginRequest(
-            @NotBlank String username,
-            @NotBlank String password
+            @NotBlank(message = "用户名不能为空") String username,
+            @NotBlank(message = "密码不能为空") String password
     ) {}
 
     public record UserInfo(Long id, String username, String displayName, String role) {}
@@ -27,18 +32,22 @@ public final class ApiDtos {
 
     public record ChatSendRequest(
             Long conversationId,
-            @NotBlank String message,
+            @NotBlank(message = "消息内容不能为空") String message,
             String provider,
             String model
     ) {}
 
     public record TodoCreateRequest(
-            @NotBlank @Size(max = 255) String title,
+            @NotBlank(message = "待办标题不能为空")
+            @Size(max = 255, message = "待办标题长度不能超过 255 个字符")
+            String title,
             String priority
     ) {}
 
     public record MemoryCreateRequest(
-            @NotBlank @Size(max = 1000) String content,
+            @NotBlank(message = "记忆内容不能为空")
+            @Size(max = 1000, message = "记忆内容长度不能超过 1000 个字符")
+            String content,
             String category
     ) {}
 

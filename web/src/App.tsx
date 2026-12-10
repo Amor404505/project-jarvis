@@ -5,6 +5,7 @@ import {
   Circle,
   LogOut,
   MessageSquarePlus,
+  RotateCcw,
   Send,
   ShieldAlert,
   Trash2,
@@ -21,6 +22,11 @@ import type {
   ToolCallRecord,
   UserInfo,
 } from './types'
+
+type UiChatMessage = ChatMessage & {
+  isError?: boolean
+  retryText?: string
+}
 
 const STARTER_PROMPTS = [
   '现在几点了？',
@@ -42,7 +48,7 @@ export default function App() {
   const [selectedProvider, setSelectedProvider] = useState<string>('auto')
   const [conversations, setConversations] = useState<Conversation[]>([])
   const [activeConvId, setActiveConvId] = useState<number | null>(null)
-  const [messages, setMessages] = useState<ChatMessage[]>([])
+  const [messages, setMessages] = useState<UiChatMessage[]>([])
   const [input, setInput] = useState('')
   const [streaming, setStreaming] = useState(false)
   const [streamTools, setStreamTools] = useState<ToolCallRecord[]>([])
@@ -119,16 +125,46 @@ export default function App() {
   function handleLogout() {
     setToken(null)
     setUser(null)
+    setAuthError('')
+    setPassword('')
+    setProviders([])
+    setSelectedProvider('auto')
     setConversations([])
-    setMessages([])
     setActiveConvId(null)
+    setMessages([])
+    setInput('')
+    setStreaming(false)
+    setStreamTools([])
+    setRightTab('todos')
+    setTodos([])
+    setNewTodo('')
+    setMemories([])
+    setNewMemory('')
+    setPendingActions([])
+    setAuditLogs([])
   }
 
-  async function sendMessage(textOverride?: string) {
-    const text = (textOverride ?? input).trim()
+  function handleRetry(errorMsgId: number, retryText: string) {
+    if (streaming) return
+    setMessages((prev) => {
+      const idx = prev.findIndex((m) => m.id === errorMsgId)
+      if (idx === -1) return prev
+      const removeIds = new Set<number>([errorMsgId])
+      if (idx > 0 && prev[idx - 1].role === 'user') {
+        removeIds.add(prev[idx - 1].id)
+      }
+      return prev.filter((m) => !removeIds.has(m.id))
+    })
+    sendMessage(retryText)
+  }
+
+  async function sendMessage(overrideText?: string) {
+    const text = (overrideText ?? input).trim()
     if (!text || streaming) return
 
-    setInput('')
+    if (overrideText === undefined) {
+      setInput('')
+    }
     setStreaming(true)
     setStreamTools([])
 
@@ -155,6 +191,8 @@ export default function App() {
     ])
 
     let resolvedConvId = activeConvId
+    let hasDone = false
+    let hasError = false
 
     try {
       await streamChat(
@@ -177,6 +215,7 @@ export default function App() {
             )
           },
           onDone: async (done) => {
+            hasDone = true
             setMessages((prev) =>
               prev.map((m) =>
                 m.id === tempAssistantId
@@ -192,27 +231,41 @@ export default function App() {
               ),
             )
             setStreamTools([])
-            await refreshWorkspace()
+            await refreshWorkspace().catch(() => {})
             if (done.conversationId) {
               setActiveConvId(done.conversationId)
             }
           },
           onError: (msg) => {
+            hasError = true
+            setStreamTools([])
             setMessages((prev) =>
-              prev.map((m) => (m.id === tempAssistantId ? { ...m, content: `错误：${msg}` } : m)),
+              prev.map((m) =>
+                m.id === tempAssistantId
+                  ? { ...m, content: `错误：${msg}`, isError: true, retryText: text }
+                  : m,
+              ),
             )
           },
         },
       )
     } catch (err) {
+      hasError = true
+      setStreamTools([])
       const msg = err instanceof Error ? err.message : '请求失败'
       setMessages((prev) =>
-        prev.map((m) => (m.id === tempAssistantId ? { ...m, content: `错误：${msg}` } : m)),
+        prev.map((m) =>
+          m.id === tempAssistantId
+            ? { ...m, content: `错误：${msg}`, isError: true, retryText: text }
+            : m,
+        ),
       )
     } finally {
       setStreaming(false)
-      if (resolvedConvId) {
+      if (!hasError && hasDone && resolvedConvId) {
         api.messages(resolvedConvId).then(setMessages).catch(() => {})
+      } else if (hasError && resolvedConvId) {
+        api.conversations().then(setConversations).catch(() => {})
       }
     }
   }
@@ -257,14 +310,20 @@ export default function App() {
             <button
               type="button"
               className={authMode === 'login' ? 'active' : ''}
-              onClick={() => setAuthMode('login')}
+              onClick={() => {
+                setAuthMode('login')
+                setAuthError('')
+              }}
             >
               登录
             </button>
             <button
               type="button"
               className={authMode === 'register' ? 'active' : ''}
-              onClick={() => setAuthMode('register')}
+              onClick={() => {
+                setAuthMode('register')
+                setAuthError('')
+              }}
             >
               注册账号
             </button>
@@ -433,7 +492,22 @@ export default function App() {
                       工具 `{t.tool_name}` · {t.status} — {t.result_summary}
                     </div>
                   ))}
-                  <div className="bubble">{m.content || (streaming ? '思考中...' : '')}</div>
+                  <div className={`bubble ${m.isError ? 'error' : ''}`}>
+                    <div>{m.content || (streaming ? '思考中...' : '')}</div>
+                    {m.isError && m.retryText && !streaming && (
+                      <div className="error-actions">
+                        <span className="error-hint">请求未完成，可点击重试或继续输入</span>
+                        <button
+                          type="button"
+                          className="retry-btn"
+                          onClick={() => handleRetry(m.id, m.retryText!)}
+                        >
+                          <RotateCcw size={13} />
+                          <span>重试</span>
+                        </button>
+                      </div>
+                    )}
+                  </div>
                   {m.provider && (
                     <div className="msg-meta">
                       <span>

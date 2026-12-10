@@ -35,7 +35,13 @@ async function request<T>(path: string, options: RequestInit = {}): Promise<T> {
     headers.set('Authorization', `Bearer ${token}`)
   }
 
-  const resp = await fetch(`/api${path}`, { ...options, headers })
+  let resp: Response
+  try {
+    resp = await fetch(`/api${path}`, { ...options, headers })
+  } catch {
+    throw new Error('网络连接失败，请确认后端服务已启动后重试')
+  }
+
   if (!resp.ok) {
     let msg = `请求失败 (${resp.status})`
     try {
@@ -107,54 +113,99 @@ export async function streamChat(
   callbacks: StreamCallbacks,
 ): Promise<void> {
   const token = getToken()
-  const resp = await fetch('/api/chat/stream', {
-    method: 'POST',
-    headers: {
-      'Content-Type': 'application/json',
-      ...(token ? { Authorization: `Bearer ${token}` } : {}),
-    },
-    body: JSON.stringify(body),
-  })
+  let resp: Response
+  try {
+    resp = await fetch('/api/chat/stream', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        ...(token ? { Authorization: `Bearer ${token}` } : {}),
+      },
+      body: JSON.stringify(body),
+    })
+  } catch {
+    throw new Error('网络连接失败，请确认后端服务已启动后重试')
+  }
 
   if (!resp.ok || !resp.body) {
-    throw new Error(`流式请求失败 (${resp.status})`)
+    let msg = `流式请求失败 (${resp.status})，请稍后重试`
+    try {
+      const data = await resp.json()
+      if (data?.message) msg = data.message
+      else if (data?.detail) msg = data.detail
+    } catch {
+      // ignore non-json error body
+    }
+    throw new Error(msg)
   }
 
   const reader = resp.body.getReader()
   const decoder = new TextDecoder('utf-8')
   let buffer = ''
+  let receivedTerminalEvent = false
+
+  const processBlock = (block: string) => {
+    const lines = block.split(/\r?\n/)
+    let eventName = 'message'
+    const dataParts: string[] = []
+    for (const line of lines) {
+      if (line.startsWith('event:')) {
+        eventName = line.slice(6).trim()
+      } else if (line.startsWith('data:')) {
+        dataParts.push(line.slice(5).trim())
+      }
+    }
+    if (dataParts.length === 0) return
+    const raw = dataParts.join('\n')
+    try {
+      const parsed = JSON.parse(raw)
+      if (eventName === 'conversation') callbacks.onConversation?.(parsed)
+      else if (eventName === 'token') callbacks.onToken?.(parsed.text || '')
+      else if (eventName === 'tool') callbacks.onTool?.(parsed)
+      else if (eventName === 'done') {
+        receivedTerminalEvent = true
+        callbacks.onDone?.(parsed)
+      } else if (eventName === 'error') {
+        receivedTerminalEvent = true
+        callbacks.onError?.(parsed.message || '未知错误')
+      }
+    } catch {
+      // ignore partial chunk
+    }
+  }
 
   while (true) {
-    const { done, value } = await reader.read()
+    let readResult: ReadableStreamReadResult<Uint8Array>
+    try {
+      readResult = await reader.read()
+    } catch {
+      if (receivedTerminalEvent) break
+      throw new Error('流式连接意外中断，未收到完整回复，请重试')
+    }
+    const { done, value } = readResult
     if (done) break
     buffer += decoder.decode(value, { stream: true })
 
-    const blocks = buffer.split('\n\n')
+    const blocks = buffer.split(/\r?\n\r?\n/)
     buffer = blocks.pop() || ''
 
     for (const block of blocks) {
-      const lines = block.split('\n')
-      let eventName = 'message'
-      const dataParts: string[] = []
-      for (const line of lines) {
-        if (line.startsWith('event:')) {
-          eventName = line.slice(6).trim()
-        } else if (line.startsWith('data:')) {
-          dataParts.push(line.slice(5).trim())
-        }
-      }
-      if (dataParts.length === 0) continue
-      const raw = dataParts.join('\n')
-      try {
-        const parsed = JSON.parse(raw)
-        if (eventName === 'conversation') callbacks.onConversation?.(parsed)
-        else if (eventName === 'token') callbacks.onToken?.(parsed.text || '')
-        else if (eventName === 'tool') callbacks.onTool?.(parsed)
-        else if (eventName === 'done') callbacks.onDone?.(parsed)
-        else if (eventName === 'error') callbacks.onError?.(parsed.message || '未知错误')
-      } catch {
-        // ignore partial chunk
+      if (block.trim()) {
+        processBlock(block)
       }
     }
+  }
+
+  buffer += decoder.decode()
+  if (buffer.trim()) {
+    for (const block of buffer.split(/\r?\n\r?\n/)) {
+      if (block.trim()) {
+        processBlock(block)
+      }
+    }
+  }
+
+  if (!receivedTerminalEvent) {
+    throw new Error('流式连接意外中断，未收到完整回复，请重试')
   }
 }
