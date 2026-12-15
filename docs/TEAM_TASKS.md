@@ -6,7 +6,7 @@
 
 ## 1. 当前基线入口
 
-- **当前阶段**：**M2.5 进行中**（`T-017`–`T-022` 后端/AI 已完成并提交至 `ec78eda`；当前推进研发上下文治理 `T-025`/`T-026`，`T-027`/`T-028` 暂缓；`T-023`、`T-024` 待启动）。
+- **当前阶段**：**M2.5 进行中**（`T-017`–`T-022` 已提交至 `ec78eda`；`T-025`/`T-026` 已获路径 B 追认 `7b2a73e` 生效并完成状态收口；`T-027`/`T-028` 暂缓；**下一待启动任务为 `T-023`（M2.5 Web 前端）**，`T-024` 待启动）。
 - **热态与决策**：完整当前基线、Git 状态、阻塞边界与生效技术决策已抽离至 [CURRENT_STATE.md](./context/CURRENT_STATE.md) 与 [ACTIVE_DECISIONS.md](./context/ACTIVE_DECISIONS.md)。
 - **历史归档（L3）**：`T-001`–`T-022` 全量任务、7 项历史遗留观察与 M2/M2.5 前期决策已无损归档至 [TASKS_HISTORY_T001_T022.md](./context/archive/TASKS_HISTORY_T001_T022.md)。
 
@@ -22,8 +22,8 @@
 | T-016 | M3 桌面伙伴 | **预留编号（M3 桌面悬浮小狗伙伴）**：基于用户提供真实小狗照片的自然动作状态机与桌面协同 | — | `T-015` | 未来 `desktop/` | **预留（未启动，严禁覆盖）** | — |
 | T-023 | M2.5 前端 | **批次 G：Web 统一工作流、多模型与知识库管理界面**：模型管理与测活页、知识库管理与检索调试页、统一对话页 DAG 进展/审批与引用角标及 `browser` 实测 | `@frontend` + `browser` + `@verifier` | `T-018, T-019, T-020, T-022` | `web/` | **待启动** | — |
 | T-024 | M2.5 整体验收 | **批次 H：全链路集成回归、安全测试与总验收**：M1 SSE + M2 语音 WS + 多模型 + RAG + 多 Agent 联合实测、`docs/learning/` 沉淀与独立 Verifier 总验收 | Coordinator + `@verifier` | `T-023` | 测试、`docs/learning/`、`docs/TEAM_TASKS.md` | **待启动** | — |
-| T-025 | 上下文治理 | 建设 `docs/context/` 热数据入口、无损归档 `T-001`–`T-022` 历史交接、瘦身 `TEAM_TASKS.md` 并保持轻量 `GEMINI.md` | Coordinator + `@verifier` | `ec78eda` | `docs/context/`、`docs/TEAM_TASKS.md`、`GEMINI.md` | **进行中（待独立验收，暂停于 Commit #1 前）** | **待独立 Verifier 验收** |
-| T-026 | 上下文治理 | 新增 `jarvis-context-handoff` 技能、子 Agent 最小 Brief 模板与 `context-hygiene.md`，升级现有 4 个 Skills | Coordinator + `@verifier` | `T-025` | `.agents/skills/`、`.agents/rules/context-hygiene.md` | **进行中（待独立验收，暂停于 Commit #1 前）** | **待独立 Verifier 验收** |
+| T-025 | 上下文治理 | 建设 `docs/context/` 热数据入口、无损归档 `T-001`–`T-022` 历史交接、瘦身 `TEAM_TASKS.md` 并保持轻量 `GEMINI.md` | Coordinator + `@verifier` | `ec78eda` | `docs/context/`、`docs/TEAM_TASKS.md`、`GEMINI.md` | **已完成（7b2a73e 追认 + 状态收口）** | T-025/T-026 联合实质核验 11/11 PASS（含 T-025 分层/归档/链接）；原始 Verifier NO-GO（V1.1 门禁异常）；Human Supervisor 路径 B 追认；最终状态：**GO** |
+| T-026 | 上下文治理 | 新增 `jarvis-context-handoff` 技能、子 Agent 最小 Brief 模板与 `context-hygiene.md`，升级现有 4 个 Skills | Coordinator + `@verifier` | `T-025` | `.agents/skills/`、`.agents/rules/context-hygiene.md` | **已完成（7b2a73e 追认 + 状态收口）** | T-025/T-026 联合实质核验 11/11 PASS（含 T-026 技能/规范）；原始 Verifier NO-GO（V1.1 门禁异常）；Human Supervisor 路径 B 追认；最终状态：**GO** |
 | T-027 | 上下文治理 | 项目级生命周期 Hooks 与上下文预算监控脚本（`T-027`） | — | `T-026` | `.agents/hooks*`、脚本（本轮禁止创建） | **暂缓（未批准实施）** | — |
 | T-028 | 上下文治理 | 新窗口冷启动实测与预算达标验证（含 25k–45k Token 启动开销实测） | — | `T-026, T-027` | 只读实测 | **暂缓（未批准实施）** | — |
 
@@ -39,9 +39,9 @@
 
 > 历史全量交接（`T-001`–`T-022`）见 [HANDOFF_ARCHIVE_T004_T022.md](./context/archive/HANDOFF_ARCHIVE_T004_T022.md)。本节仅保留最近 2 轮精简交接。
 
-### 2026-12-11｜T-025 & T-026｜上下文热冷分层、历史无损归档与技能治理升级（待验收，暂停于 Commit #1 前）
-- **交付范围**：完成 `docs/context/` 热入口（`CURRENT_STATE.md`、`ACTIVE_DECISIONS.md`、`CONTEXT_INDEX.md`）与 `archive/` 3 份无损归档、瘦身 `TEAM_TASKS.md`、更新轻量 `GEMINI.md`；新增 `.agents/rules/context-hygiene.md`、`.agents/skills/jarvis-context-handoff/`（含子 Agent Brief 模板）并升级现有 4 个 Skills。
-- **严格边界**：未修改 `T-014`–`T-016`/`T-023`/`T-024`、未创建 Hooks/预算脚本（`T-027`/`T-028` 暂缓）、未清理历史 worktree、未宣称 25k–45k Token 已保证、暂停于 Git Commit #1 之前。
+### 2026-12-15｜T-025 & T-026｜路径 B 追认生效与状态收口（`7b2a73e` 追认，最终状态 `GO`）
+- **验收与裁决**：独立 `@verifier` 实质核验 **11/11 PASS**，但因本地已提前提交 `7b2a73e` 致 `V1.1` 门禁异常，原始 Verifier 结论为 **NO-GO**；经 Human Supervisor 正式裁决采用**路径 B 追认**（认可 `7b2a73e` 的 15 个文件变更，不回退/不重写），追认后最终状态为 **GO**。
+- **收口与后续**：已同步 `CURRENT_STATE.md` 与本台账状态（保留 `T-014`–`T-016`、`T-023`–`T-024` 原排期，`T-027`–`T-028` 暂缓，保留历史 worktree）；**下一待启动任务为 `T-023`（M2.5 Web 前端）**，本轮状态收口修改等待人工批准后提交。
 
 ### 2026-12-11｜T-022｜多 Agent 运行时动态调度、分层记忆与跨端契约修复（`Verifier GO`，已提交 `ec78eda`）
 - **核心交付**：`ai-service` 新增 `scheduler.py`、`memory_context.py` 与契约对齐；`server` 新增 `LayeredMemory*` 四层记忆体系、`AgentTaskService` 调度整合与 `ChatService`/`VoiceWebSocketHandler` 统一入口，共 22 文件合入 `master`（`ec78eda`），`60/60 + 38/38 + 联调全 PASS`。
