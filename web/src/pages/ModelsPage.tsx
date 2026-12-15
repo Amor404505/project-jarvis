@@ -110,6 +110,82 @@ const EMPTY_FORM: ProviderFormState = {
   systemLevel: false,
 }
 
+interface ModelPriceConfig {
+  inputPer1M: number
+  outputPer1M: number
+}
+
+const PRICING_STORAGE_KEY = 'jarvis_model_pricing_v1'
+
+const DEFAULT_MODEL_PRICING: Record<string, ModelPriceConfig> = {
+  'deepseek-chat': { inputPer1M: 2.0, outputPer1M: 8.0 },
+  'deepseek-reasoner': { inputPer1M: 4.0, outputPer1M: 16.0 },
+  'gpt-4o-mini': { inputPer1M: 1.1, outputPer1M: 4.4 },
+  'gpt-4o': { inputPer1M: 18.0, outputPer1M: 72.0 },
+}
+
+function loadCustomPricing(): Record<string, ModelPriceConfig> {
+  try {
+    const raw = localStorage.getItem(PRICING_STORAGE_KEY)
+    if (!raw) return {}
+    const parsed: unknown = JSON.parse(raw)
+    if (typeof parsed !== 'object' || parsed === null) return {}
+    const result: Record<string, ModelPriceConfig> = {}
+    for (const [k, v] of Object.entries(parsed)) {
+      if (
+        typeof v === 'object' &&
+        v !== null &&
+        typeof (v as ModelPriceConfig).inputPer1M === 'number' &&
+        typeof (v as ModelPriceConfig).outputPer1M === 'number'
+      ) {
+        result[k] = {
+          inputPer1M: Math.max(0, (v as ModelPriceConfig).inputPer1M),
+          outputPer1M: Math.max(0, (v as ModelPriceConfig).outputPer1M),
+        }
+      }
+    }
+    return result
+  } catch {
+    return {}
+  }
+}
+
+function isUnknownModel(providerCode: string, modelName: string): boolean {
+  return (
+    providerCode.trim().toUpperCase() === 'UNKNOWN' ||
+    modelName.trim().toUpperCase() === 'UNKNOWN'
+  )
+}
+
+function getModelPrice(
+  providerCode: string,
+  modelName: string,
+  customMap: Record<string, ModelPriceConfig>,
+): ModelPriceConfig {
+  const key = `${providerCode}::${modelName}`
+  if (customMap[key]) return customMap[key]
+  if (providerCode.toLowerCase() === 'mock' || providerCode.toLowerCase() === 'ollama') {
+    return { inputPer1M: 0, outputPer1M: 0 }
+  }
+  const normalized = modelName.trim().toLowerCase()
+  return DEFAULT_MODEL_PRICING[normalized] ?? { inputPer1M: 0, outputPer1M: 0 }
+}
+
+function resolveCheckBadge(status: string | null | undefined, message: string | null | undefined): {
+  label: string
+  className: string
+} {
+  const upper = (status ?? '').toUpperCase()
+  if (upper === 'OK' || upper === 'HEALTHY' || upper === 'UP') {
+    return { label: upper, className: 'badge badge-success' }
+  }
+  const msg = message ?? ''
+  if (msg.includes('鉴权') || msg.includes('API Key') || msg.includes('401') || msg.includes('403')) {
+    return { label: '鉴权失败 (AUTH_FAILED)', className: 'badge badge-warn' }
+  }
+  return { label: upper ? `不可达 (${upper})` : '异常', className: 'badge badge-danger' }
+}
+
 function formatDateTime(value: string | null | undefined): string {
   if (!value) return '—'
   const d = new Date(value)
@@ -158,6 +234,9 @@ export function ModelsPage({
   // Token 用量统计状态
   const [usageOverview, setUsageOverview] = useState<ModelUsageOverview | null>(null)
   const [usageLoading, setUsageLoading] = useState(false)
+  const [customPricing, setCustomPricing] = useState<Record<string, ModelPriceConfig>>(() =>
+    loadCustomPricing(),
+  )
 
   const syncRoutingDrafts = useCallback((overview: ModelRoutingOverview) => {
     const policyMap = new Map<string, ModelRoutingPolicyView>()
@@ -473,6 +552,53 @@ export function ModelsPage({
     return `${((usageOverview.successRequests / usageOverview.totalRequests) * 100).toFixed(1)}%`
   }, [usageOverview])
 
+  const totalEstimatedCost = useMemo(() => {
+    if (!usageOverview) return 0
+    return usageOverview.byModel.reduce((acc, row) => {
+      if (row.providerCode.toLowerCase() === 'mock') return acc
+      const price = getModelPrice(row.providerCode, row.modelName, customPricing)
+      const cost =
+        (row.promptTokens / 1_000_000) * price.inputPer1M +
+        (row.completionTokens / 1_000_000) * price.outputPer1M
+      return acc + cost
+    }, 0)
+  }, [usageOverview, customPricing])
+
+  const hasUnpricedUnknownUsage = useMemo(() => {
+    if (!usageOverview) return false
+    return usageOverview.byModel.some((row) => {
+      if (row.providerCode.toLowerCase() === 'mock') return false
+      const key = `${row.providerCode}::${row.modelName}`
+      return isUnknownModel(row.providerCode, row.modelName) && !customPricing[key]
+    })
+  }, [usageOverview, customPricing])
+
+  function updateModelPrice(
+    providerCode: string,
+    modelName: string,
+    field: 'inputPer1M' | 'outputPer1M',
+    value: number,
+  ) {
+    const key = `${providerCode}::${modelName}`
+    const safeVal = Number.isFinite(value) && value >= 0 ? value : 0
+    setCustomPricing((prev) => {
+      const current = getModelPrice(providerCode, modelName, prev)
+      const next = {
+        ...prev,
+        [key]: {
+          ...current,
+          [field]: safeVal,
+        },
+      }
+      try {
+        localStorage.setItem(PRICING_STORAGE_KEY, JSON.stringify(next))
+      } catch {
+        // ignore storage quota errors
+      }
+      return next
+    })
+  }
+
   return (
     <div className="page-shell">
       <div className="page-header">
@@ -731,9 +857,10 @@ export function ModelsPage({
                         <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
                           <span>最近测活：</span>
                           {p.lastCheckStatus ? (
-                            <span className={`badge ${checkOk ? '' : 'badge-danger'}`}>
-                              {p.lastCheckStatus}
-                            </span>
+                            (() => {
+                              const badge = resolveCheckBadge(p.lastCheckStatus, p.lastCheckMessage)
+                              return <span className={badge.className}>{badge.label}</span>
+                            })()
                           ) : (
                             <span>未测活</span>
                           )}
@@ -1072,11 +1199,27 @@ export function ModelsPage({
                     {formatNumber(usageOverview.totalCompletionTokens)}
                   </span>
                 </div>
+                <div className="card-item" style={{ background: 'var(--panel)', padding: 14 }}>
+                  <span style={{ fontSize: 12, color: 'var(--muted)' }}>估算总成本（参考费率）</span>
+                  <strong style={{ fontSize: 22, color: hasUnpricedUnknownUsage ? '#fbbf24' : '#93c5fd' }}>
+                    ¥ {totalEstimatedCost.toFixed(4)}
+                  </strong>
+                  <span style={{ fontSize: 12, color: hasUnpricedUnknownUsage ? '#fbbf24' : 'var(--muted)' }}>
+                    {hasUnpricedUnknownUsage
+                      ? '含未知模型 (UNKNOWN) 用量，总成本可能低估，请在下方补充单价'
+                      : '仅计真实模型（Mock 计 ¥0），单价可下方自定义'}
+                  </span>
+                </div>
               </div>
 
               {/* byModel 分组表 */}
               <div className="card-item" style={{ background: 'var(--panel)', padding: 14 }}>
-                <strong style={{ fontSize: 14 }}>按模型分组统计 (byModel)</strong>
+                <div className="card-row" style={{ flexWrap: 'wrap' }}>
+                  <strong style={{ fontSize: 14 }}>按模型分组统计与成本估算 (byModel)</strong>
+                  <span style={{ fontSize: 12, color: 'var(--muted)' }}>
+                    支持直接编辑输入/输出单价（¥ / 1M Tokens），自动保存于本地浏览器
+                  </span>
+                </div>
                 {usageOverview.byModel.length === 0 ? (
                   <div style={{ color: 'var(--muted)', fontSize: 13 }}>暂无模型分组记录</div>
                 ) : (
@@ -1086,32 +1229,118 @@ export function ModelsPage({
                         <tr style={{ borderBottom: '1px solid var(--border)', color: 'var(--muted)', textAlign: 'left' }}>
                           <th style={{ padding: '8px 10px' }}>Provider</th>
                           <th style={{ padding: '8px 10px' }}>模型</th>
-                          <th style={{ padding: '8px 10px' }}>请求数</th>
-                          <th style={{ padding: '8px 10px' }}>成功数</th>
-                          <th style={{ padding: '8px 10px' }}>Prompt Tokens</th>
-                          <th style={{ padding: '8px 10px' }}>Completion Tokens</th>
-                          <th style={{ padding: '8px 10px' }}>Total Tokens</th>
+                          <th style={{ padding: '8px 10px' }}>统计口径</th>
+                          <th style={{ padding: '8px 10px' }}>请求/成功</th>
+                          <th style={{ padding: '8px 10px' }}>Prompt</th>
+                          <th style={{ padding: '8px 10px' }}>Completion</th>
+                          <th style={{ padding: '8px 10px' }}>Total</th>
+                          <th style={{ padding: '8px 10px' }}>输入单价 (¥/1M)</th>
+                          <th style={{ padding: '8px 10px' }}>输出单价 (¥/1M)</th>
+                          <th style={{ padding: '8px 10px' }}>估算成本 (¥)</th>
                         </tr>
                       </thead>
                       <tbody>
-                        {usageOverview.byModel.map((row) => (
-                          <tr
-                            key={`${row.providerCode}-${row.modelName}`}
-                            style={{ borderBottom: '1px solid rgba(38, 52, 77, 0.5)' }}
-                          >
-                            <td style={{ padding: '8px 10px' }}>
-                              <span className="badge">{row.providerCode}</span>
-                            </td>
-                            <td style={{ padding: '8px 10px' }}>{row.modelName}</td>
-                            <td style={{ padding: '8px 10px' }}>{formatNumber(row.requestCount)}</td>
-                            <td style={{ padding: '8px 10px' }}>{formatNumber(row.successCount)}</td>
-                            <td style={{ padding: '8px 10px' }}>{formatNumber(row.promptTokens)}</td>
-                            <td style={{ padding: '8px 10px' }}>{formatNumber(row.completionTokens)}</td>
-                            <td style={{ padding: '8px 10px', fontWeight: 600 }}>
-                              {formatNumber(row.totalTokens)}
-                            </td>
-                          </tr>
-                        ))}
+                        {usageOverview.byModel.map((row) => {
+                          const isMock = row.providerCode.toLowerCase() === 'mock'
+                          const isUnknown = !isMock && isUnknownModel(row.providerCode, row.modelName)
+                          const key = `${row.providerCode}::${row.modelName}`
+                          const hasCustomPrice = Boolean(customPricing[key])
+                          const price = getModelPrice(row.providerCode, row.modelName, customPricing)
+                          const rowCost = isMock
+                            ? 0
+                            : (row.promptTokens / 1_000_000) * price.inputPer1M +
+                              (row.completionTokens / 1_000_000) * price.outputPer1M
+
+                          return (
+                            <tr
+                              key={`${row.providerCode}-${row.modelName}`}
+                              style={{ borderBottom: '1px solid rgba(38, 52, 77, 0.5)' }}
+                            >
+                              <td style={{ padding: '8px 10px' }}>
+                                <span className={`badge ${isUnknown ? 'badge-warn' : ''}`}>{row.providerCode}</span>
+                              </td>
+                              <td style={{ padding: '8px 10px' }}>{row.modelName}</td>
+                              <td style={{ padding: '8px 10px' }}>
+                                <span
+                                  className={`badge ${
+                                    isMock ? 'badge-warn' : isUnknown ? 'badge-warn' : 'badge-success'
+                                  }`}
+                                >
+                                  {isMock ? '估算 (Mock)' : isUnknown ? '未知模型 (UNKNOWN)' : '真实统计'}
+                                </span>
+                              </td>
+                              <td style={{ padding: '8px 10px' }}>
+                                {formatNumber(row.requestCount)} / {formatNumber(row.successCount)}
+                              </td>
+                              <td style={{ padding: '8px 10px' }}>{formatNumber(row.promptTokens)}</td>
+                              <td style={{ padding: '8px 10px' }}>{formatNumber(row.completionTokens)}</td>
+                              <td style={{ padding: '8px 10px', fontWeight: 600 }}>
+                                {formatNumber(row.totalTokens)}
+                              </td>
+                              <td style={{ padding: '6px 10px' }}>
+                                <input
+                                  type="number"
+                                  min={0}
+                                  step={0.1}
+                                  disabled={isMock}
+                                  aria-label={`${row.modelName} 输入单价`}
+                                  value={price.inputPer1M}
+                                  onChange={(e) =>
+                                    updateModelPrice(
+                                      row.providerCode,
+                                      row.modelName,
+                                      'inputPer1M',
+                                      Number(e.target.value),
+                                    )
+                                  }
+                                  style={{
+                                    width: 76,
+                                    background: 'var(--bg)',
+                                    border: '1px solid var(--border)',
+                                    borderRadius: 6,
+                                    padding: '4px 6px',
+                                    fontSize: 12,
+                                  }}
+                                />
+                              </td>
+                              <td style={{ padding: '6px 10px' }}>
+                                <input
+                                  type="number"
+                                  min={0}
+                                  step={0.1}
+                                  disabled={isMock}
+                                  aria-label={`${row.modelName} 输出单价`}
+                                  value={price.outputPer1M}
+                                  onChange={(e) =>
+                                    updateModelPrice(
+                                      row.providerCode,
+                                      row.modelName,
+                                      'outputPer1M',
+                                      Number(e.target.value),
+                                    )
+                                  }
+                                  style={{
+                                    width: 76,
+                                    background: 'var(--bg)',
+                                    border: '1px solid var(--border)',
+                                    borderRadius: 6,
+                                    padding: '4px 6px',
+                                    fontSize: 12,
+                                  }}
+                                />
+                              </td>
+                              <td
+                                style={{
+                                  padding: '8px 10px',
+                                  fontWeight: 600,
+                                  color: isUnknown && !hasCustomPrice ? '#fbbf24' : '#93c5fd',
+                                }}
+                              >
+                                {isUnknown && !hasCustomPrice ? '待定 (未知单价)' : `¥ ${rowCost.toFixed(4)}`}
+                              </td>
+                            </tr>
+                          )
+                        })}
                       </tbody>
                     </table>
                   </div>

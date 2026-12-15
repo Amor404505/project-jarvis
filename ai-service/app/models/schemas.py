@@ -485,3 +485,6 @@ class AgentRunDagResponse(BaseModel):
     pending_confirmations: list[PendingConfirmation] = Field(default_factory=list)
     working_memories: list[TaskWorkingMemoryEntry] = Field(default_factory=list)
     usage: TokenUsage = Field(default_factory=TokenUsage)
+    provider: str = ""
+    model: str = ""
+    coord_usage: TokenUsage = Field(default_factory=TokenUsage)

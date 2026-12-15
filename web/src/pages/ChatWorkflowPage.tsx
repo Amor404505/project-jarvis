@@ -1,4 +1,4 @@
-import { FormEvent, useEffect, useRef, useState } from 'react'
+import { FormEvent, type MutableRefObject, useEffect, useRef, useState } from 'react'
 import {
   BookOpen,
   CheckCircle2,
@@ -40,7 +40,8 @@ export type UiChatMessage = ChatMessage & {
   agentTask?: ChatAgentTaskSummary | null
 }
 
-type TurnExtraData = {
+export type TurnExtraData = {
+  convId: number
   citations?: KnowledgeCitationView[]
   agentTask?: ChatAgentTaskSummary | null
 }
@@ -80,6 +81,19 @@ interface ChatWorkflowPageProps {
   agentTasks: AgentTaskView[]
   pendingActions: PendingAction[]
   auditLogs: AuditLog[]
+  activeConvId: number | null
+  activeTask: AgentTaskView | null
+  selectedKbIds: number[]
+  selectedModelTarget: string
+  sceneKey: string
+  executionMode: '' | 'FAST' | 'DAG'
+  turnExtrasRef: MutableRefObject<Record<number, TurnExtraData>>
+  onActiveConvIdChange: (convId: number | null) => void
+  onActiveTaskChange: (task: AgentTaskView | null) => void
+  onSelectedKbIdsChange: (updater: number[] | ((prev: number[]) => number[])) => void
+  onSelectedModelTargetChange: (target: string) => void
+  onSceneKeyChange: (scene: string) => void
+  onExecutionModeChange: (mode: '' | 'FAST' | 'DAG') => void
   onRefreshWorkspace: () => Promise<void>
   onConversationsChange: (convs: Conversation[]) => void
   onTodosChange: (todos: TodoItem[]) => void
@@ -99,18 +113,25 @@ export function ChatWorkflowPage({
   agentTasks,
   pendingActions,
   auditLogs,
+  activeConvId,
+  activeTask,
+  selectedKbIds,
+  selectedModelTarget,
+  sceneKey,
+  executionMode,
+  turnExtrasRef,
+  onActiveConvIdChange: setActiveConvId,
+  onActiveTaskChange: setActiveTask,
+  onSelectedKbIdsChange: setSelectedKbIds,
+  onSelectedModelTargetChange: setSelectedModelTarget,
+  onSceneKeyChange: setSceneKey,
+  onExecutionModeChange: setExecutionMode,
   onRefreshWorkspace,
   onConversationsChange,
   onTodosChange,
   onMemoriesChange,
   onLayeredMemoriesChange,
 }: ChatWorkflowPageProps) {
-  const [selectedModelTarget, setSelectedModelTarget] = useState<string>('auto')
-  const [sceneKey, setSceneKey] = useState<string>('')
-  const [executionMode, setExecutionMode] = useState<'' | 'FAST' | 'DAG'>('')
-  const [selectedKbIds, setSelectedKbIds] = useState<number[]>([])
-
-  const [activeConvId, setActiveConvId] = useState<number | null>(null)
   const [messages, setMessages] = useState<UiChatMessage[]>([])
   const [input, setInput] = useState('')
   const [streaming, setStreaming] = useState(false)
@@ -118,7 +139,6 @@ export function ChatWorkflowPage({
   const [liveDagStatus, setLiveDagStatus] = useState<string | null>(null)
   const [liveDagSteps, setLiveDagSteps] = useState<AgentStepExecutionResult[]>([])
 
-  const [activeTask, setActiveTask] = useState<AgentTaskView | null>(null)
   const [taskBusyAction, setTaskBusyAction] = useState<string | null>(null)
   const [taskError, setTaskError] = useState<string | null>(null)
 
@@ -137,9 +157,28 @@ export function ChatWorkflowPage({
   const [confirmDeleteLayered, setConfirmDeleteLayered] = useState<LayeredMemoryView | null>(null)
   const [confirmBusy, setConfirmBusy] = useState(false)
 
-  // 仅以当前会话内新落库消息 ID 为键保留本轮 SSE 返回的 citations / agentTask，避免历史消息错误回显旧引用
-  const turnExtrasRef = useRef<Record<number, TurnExtraData>>({})
   const bottomRef = useRef<HTMLDivElement>(null)
+
+  useEffect(() => {
+    if (activeConvId === null) {
+      setMessages([])
+      return
+    }
+    let cancelled = false
+    api
+      .messages(activeConvId)
+      .then((persisted) => {
+        if (!cancelled) {
+          setMessages(mergePersistedMessages(persisted))
+        }
+      })
+      .catch(() => {})
+    return () => {
+      cancelled = true
+    }
+    // 仅在组件重新挂载或切换到其他会话 ID 时恢复，避免与流式对话实时 state 冲突
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [])
 
   useEffect(() => {
     bottomRef.current?.scrollIntoView({ behavior: 'smooth' })
@@ -148,7 +187,7 @@ export function ChatWorkflowPage({
   function mergePersistedMessages(persisted: ChatMessage[]): UiChatMessage[] {
     return persisted.map((item) => {
       const extras = turnExtrasRef.current[item.id]
-      if (!extras) return item
+      if (!extras || extras.convId !== item.conversationId) return item
       return {
         ...item,
         citations: extras.citations,
@@ -353,6 +392,7 @@ export function ChatWorkflowPage({
               )
             if (newAssistant && (latestCitations?.length || latestAgentTask)) {
               turnExtrasRef.current[newAssistant.id] = {
+                convId: newAssistant.conversationId,
                 citations: latestCitations,
                 agentTask: latestAgentTask ?? null,
               }

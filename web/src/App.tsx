@@ -1,8 +1,8 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { Bot, BookOpen, Cpu, LogOut, MessageSquare } from 'lucide-react'
 import { api, getToken, setToken } from './api'
 import { AuthGate } from './components/AuthGate'
-import { ChatWorkflowPage } from './pages/ChatWorkflowPage'
+import { ChatWorkflowPage, type TurnExtraData } from './pages/ChatWorkflowPage'
 import { KnowledgePage } from './pages/KnowledgePage'
 import { ModelsPage } from './pages/ModelsPage'
 import type {
@@ -42,6 +42,15 @@ export default function App() {
   const [agentTasks, setAgentTasks] = useState<AgentTaskView[]>([])
   const [pendingActions, setPendingActions] = useState<PendingAction[]>([])
   const [auditLogs, setAuditLogs] = useState<AuditLog[]>([])
+
+  // 提升对话/工作流会话态至顶层，确保切换至模型管理/知识库页签再切回时保留本轮 Citations 与 DAG 状态
+  const [activeConvId, setActiveConvId] = useState<number | null>(null)
+  const [activeTask, setActiveTask] = useState<AgentTaskView | null>(null)
+  const [selectedKbIds, setSelectedKbIds] = useState<number[]>([])
+  const [selectedModelTarget, setSelectedModelTarget] = useState<string>('auto')
+  const [sceneKey, setSceneKey] = useState<string>('')
+  const [executionMode, setExecutionMode] = useState<'' | 'FAST' | 'DAG'>('')
+  const turnExtrasRef = useRef<Record<number, TurnExtraData>>({})
 
   useEffect(() => {
     const onHashChange = () => setActiveView(parseViewFromHash())
@@ -122,6 +131,13 @@ export default function App() {
     setAgentTasks([])
     setPendingActions([])
     setAuditLogs([])
+    setActiveConvId(null)
+    setActiveTask(null)
+    setSelectedKbIds([])
+    setSelectedModelTarget('auto')
+    setSceneKey('')
+    setExecutionMode('')
+    turnExtrasRef.current = {}
   }
 
   if (!user) {
@@ -197,6 +213,19 @@ export default function App() {
             agentTasks={agentTasks}
             pendingActions={pendingActions}
             auditLogs={auditLogs}
+            activeConvId={activeConvId}
+            activeTask={activeTask}
+            selectedKbIds={selectedKbIds}
+            selectedModelTarget={selectedModelTarget}
+            sceneKey={sceneKey}
+            executionMode={executionMode}
+            turnExtrasRef={turnExtrasRef}
+            onActiveConvIdChange={setActiveConvId}
+            onActiveTaskChange={setActiveTask}
+            onSelectedKbIdsChange={setSelectedKbIds}
+            onSelectedModelTargetChange={setSelectedModelTarget}
+            onSceneKeyChange={setSceneKey}
+            onExecutionModeChange={setExecutionMode}
             onRefreshWorkspace={refreshWorkspace}
             onConversationsChange={setConversations}
             onTodosChange={setTodos}

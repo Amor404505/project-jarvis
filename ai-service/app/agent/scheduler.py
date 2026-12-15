@@ -452,7 +452,11 @@ async def _run_step_core(
     tool_records: list[ToolCallRecord] = []
     side_effects: list[SideEffectAction] = []
     attempts_used = 0
-    max_attempts = max(1, int(step.max_attempts or 1))
+    remaining_budget = max(1, int(step.max_attempts or 1) - int(step.attempt_count or 0))
+    if step.max_retries is not None:
+        max_attempts = min(remaining_budget, 1 + max(0, int(step.max_retries)))
+    else:
+        max_attempts = remaining_budget
     usage_acc = [0, 0, 0]
     last_error: Exception | None = None
 
@@ -723,7 +727,7 @@ async def _coordinator_synthesize(
     ordered_results: list[AgentStepExecutionResult],
     citations: list[RagCitation],
     overall_status: str,
-) -> tuple[str, TokenUsage]:
+) -> tuple[str, TokenUsage, str, str]:
     if overall_status == "WAITING_APPROVAL":
         waiting_titles = [
             r.step_key for r in ordered_results if r.status == "WAITING_APPROVAL"
@@ -733,7 +737,7 @@ async def _coordinator_synthesize(
             f"任务已推进 {completed_count}/{len(ordered_results)} 步，"
             f"当前在步骤 {', '.join(waiting_titles)} 处等待人工审批，批准后可从断点恢复执行。"
         )
-        return summary, TokenUsage()
+        return summary, TokenUsage(), "", ""
 
     if overall_status == "FAILED":
         failed_notes = [
@@ -742,7 +746,7 @@ async def _coordinator_synthesize(
             if r.status == "FAILED"
         ]
         summary = f"任务执行未全部成功，异常节点：{'; '.join(failed_notes)}。"
-        return summary, TokenUsage()
+        return summary, TokenUsage(), "", ""
 
     (
         primary_provider,
@@ -836,7 +840,12 @@ async def _coordinator_synthesize(
     else:
         final_summary = raw_content
 
-    return final_summary, _to_token_usage(usage_acc, final_summary)
+    coord_provider = (getattr(active_provider, "name", None) or "").strip() or "UNKNOWN"
+    coord_model = (
+        (active_model or getattr(active_provider, "default_model", None) or "").strip()
+        or "UNKNOWN"
+    )
+    return final_summary, _to_token_usage(usage_acc, final_summary), coord_provider, coord_model
 
 
 def _extract_resumed_step_output(step: AgentStepExecutionState) -> tuple[str, dict[str, Any]]:
@@ -1262,7 +1271,7 @@ async def _execute_dag_core(
     else:
         overall_status = "FAILED"
 
-    final_summary, coord_usage = await _coordinator_synthesize(
+    final_summary, coord_usage, coord_provider, coord_model = await _coordinator_synthesize(
         req, ordered_results, all_citations, overall_status
     )
 
@@ -1290,6 +1299,9 @@ async def _execute_dag_core(
         pending_confirmations=pending_confirmations,
         working_memories=working_memories,
         usage=total_usage,
+        provider=coord_provider,
+        model=coord_model,
+        coord_usage=coord_usage,
     )
 
     await _emit(

@@ -768,7 +768,10 @@ public class AgentTaskService {
             stepMap.put("requires_approval", step.isRequiresApproval());
             stepMap.put("approved", Boolean.TRUE.equals(stepApprovedMap.get(step.getStepKey())));
             stepMap.put("status", step.getStatus());
-            stepMap.put("attempt_count", step.getAttemptCount());
+            int baseAttemptCount = ("READY".equals(step.getStatus()) && step.getAttemptCount() > 0)
+                    ? step.getAttemptCount() - 1
+                    : step.getAttemptCount();
+            stepMap.put("attempt_count", baseAttemptCount);
             stepMap.put("max_attempts", step.getMaxAttempts());
             stepMap.put("timeout_seconds", step.getTimeoutSeconds());
             stepMap.put("input_payload", parseJsonObjectMap(step.getInputJson()));
@@ -1849,8 +1852,16 @@ public class AgentTaskService {
             }
 
             boolean recordedPerStep = false;
+            int stepPromptSum = 0;
+            int stepCompletionSum = 0;
+            int stepTotalSum = 0;
             for (Map<?, ?> stepItem : rawStepResults) {
                 if (isResumedCheckpointStep(stepItem)) {
+                    continue;
+                }
+                String stepStatus = readString(stepItem.get("status"), null);
+                if (stepStatus != null
+                        && ("PENDING".equalsIgnoreCase(stepStatus) || "SKIPPED".equalsIgnoreCase(stepStatus))) {
                     continue;
                 }
                 Object stepUsage = stepItem.get("usage");
@@ -1858,10 +1869,20 @@ public class AgentTaskService {
                     stepUsage = stepItem.get("token_usage");
                 }
                 if (stepUsage instanceof Map<?, ?> usageMap) {
+                    stepPromptSum += parseInt(usageMap.get("prompt_tokens"), usageMap.get("promptTokens"), 0);
+                    stepCompletionSum += parseInt(usageMap.get("completion_tokens"), usageMap.get("completionTokens"), 0);
+                    stepTotalSum += parseInt(usageMap.get("total_tokens"), usageMap.get("totalTokens"), 0);
                     Map<String, Object> merged = new LinkedHashMap<>();
                     for (Map.Entry<?, ?> e : usageMap.entrySet()) {
                         if (e.getKey() != null) {
                             merged.put(String.valueOf(e.getKey()), e.getValue());
+                        }
+                    }
+                    if ("FAILED".equalsIgnoreCase(stepStatus)) {
+                        merged.put("success", false);
+                        String stepErr = readString(stepItem.get("error_message"), stepItem.get("errorMessage"));
+                        if (stepErr != null) {
+                            merged.putIfAbsent("error_message", stepErr);
                         }
                     }
                     merged.putIfAbsent("provider_code", readString(
@@ -1887,6 +1908,43 @@ public class AgentTaskService {
                 }
             }
             if (recordedPerStep) {
+                int diffPrompt = 0;
+                int diffCompletion = 0;
+                int diffTotal = 0;
+                Object explicitCoordUsage = runResp.get("coord_usage");
+                if (explicitCoordUsage instanceof Map<?, ?> coordMap) {
+                    diffPrompt = Math.max(0, parseInt(coordMap.get("prompt_tokens"), coordMap.get("promptTokens"), 0));
+                    diffCompletion = Math.max(0, parseInt(coordMap.get("completion_tokens"), coordMap.get("completionTokens"), 0));
+                    diffTotal = Math.max(diffPrompt + diffCompletion,
+                            parseInt(coordMap.get("total_tokens"), coordMap.get("totalTokens"), 0));
+                }
+                if (diffPrompt == 0 && diffCompletion == 0 && diffTotal == 0) {
+                    Object topUsage = runResp.get("usage");
+                    if (topUsage == null) {
+                        topUsage = runResp.get("token_usage");
+                    }
+                    if (topUsage instanceof Map<?, ?> topMap) {
+                        int topPrompt = parseInt(topMap.get("prompt_tokens"), topMap.get("promptTokens"), 0);
+                        int topCompletion = parseInt(topMap.get("completion_tokens"), topMap.get("completionTokens"), 0);
+                        int topTotal = parseInt(topMap.get("total_tokens"), topMap.get("totalTokens"), 0);
+                        diffPrompt = Math.max(0, topPrompt - stepPromptSum);
+                        diffCompletion = Math.max(0, topCompletion - stepCompletionSum);
+                        diffTotal = Math.max(diffPrompt + diffCompletion, topTotal - stepTotalSum);
+                    }
+                }
+                if (diffPrompt > 0 || diffCompletion > 0 || diffTotal > 0) {
+                    String coordProvider = readString(runResp.get("provider"), extractCoordinatorPayloadProvider(requestPayload));
+                    String coordModel = readString(runResp.get("model"), extractCoordinatorPayloadModel(requestPayload));
+                    Map<String, Object> coordUsage = new LinkedHashMap<>();
+                    coordUsage.put("prompt_tokens", diffPrompt);
+                    coordUsage.put("completion_tokens", diffCompletion);
+                    coordUsage.put("total_tokens", diffTotal);
+                    coordUsage.put("provider_code", coordProvider != null ? coordProvider : "UNKNOWN");
+                    coordUsage.put("model_name", coordModel != null ? coordModel : "UNKNOWN");
+                    coordUsage.put("scene_key", "coordinator_summary");
+                    coordUsage.put("route_reason", "多 Agent DAG 协调汇总消耗");
+                    recordSingleUsageMap(userId, task, coordUsage, requestPayload, 0);
+                }
                 return;
             }
 
@@ -2106,6 +2164,34 @@ public class AgentTaskService {
         }
     }
 
+    private static String extractCoordinatorPayloadProvider(Map<String, Object> payload) {
+        if (payload != null && payload.get("role_model_configs") instanceof Map<?, ?> roleConfigs) {
+            Object coordObj = roleConfigs.get("COORDINATOR");
+            if (coordObj instanceof Map<?, ?> coordMap
+                    && coordMap.get("provider_config") instanceof Map<?, ?> cfg) {
+                String code = readString(cfg.get("provider_code"), null);
+                if (code != null) {
+                    return truncate(code, 32);
+                }
+            }
+        }
+        return extractPayloadProvider(payload);
+    }
+
+    private static String extractCoordinatorPayloadModel(Map<String, Object> payload) {
+        if (payload != null && payload.get("role_model_configs") instanceof Map<?, ?> roleConfigs) {
+            Object coordObj = roleConfigs.get("COORDINATOR");
+            if (coordObj instanceof Map<?, ?> coordMap
+                    && coordMap.get("provider_config") instanceof Map<?, ?> cfg) {
+                String model = readString(cfg.get("model_name"), null);
+                if (model != null) {
+                    return truncate(model, 96);
+                }
+            }
+        }
+        return extractPayloadModel(payload);
+    }
+
     private static String extractPayloadProvider(Map<String, Object> payload) {
         if (payload != null && payload.get("provider_config") instanceof Map<?, ?> cfg) {
             String code = readString(cfg.get("provider_code"), null);
@@ -2113,7 +2199,7 @@ public class AgentTaskService {
                 return truncate(code, 32);
             }
         }
-        return "mock";
+        return "UNKNOWN";
     }
 
     private static String extractPayloadModel(Map<String, Object> payload) {
@@ -2123,7 +2209,7 @@ public class AgentTaskService {
                 return truncate(model, 96);
             }
         }
-        return "unknown";
+        return "UNKNOWN";
     }
 
     public static String scrubPayloadSecrets(String text, Map<String, Object> payload) {

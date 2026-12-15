@@ -344,3 +344,99 @@ def test_role_model_configs_and_checkpoint_resume_pass_real_outputs(
     assert len(exec_prompts) == 1
     assert "成都谷电时段为23:00-07:00" in exec_prompts[0]
     assert "0.28" in exec_prompts[0]
+
+
+def test_repeated_sensitive_action_prompt_and_interception() -> None:
+    import asyncio
+    from app.models.schemas import ChatMessage, ChatRequest
+    from app.orchestrator import build_system_prompt
+    from app.tools.registry import execute_tool
+
+    req = ChatRequest(
+        user_id=1,
+        messages=[ChatMessage(role="user", content="帮我开门")],
+        username="t024_tester",
+        user_role="MEMBER",
+        entry_channel="WEB_CHAT",
+    )
+    prompt = build_system_prompt(req)
+    assert "request_sensitive_action" in prompt
+    assert "重复发起" in prompt
+
+    async def _run() -> None:
+        _, rec1, _, pend1 = await execute_tool(
+            "request_sensitive_action",
+            {"action_type": "UNLOCK_DOOR", "description": "打开前门门锁"},
+            tool_configs=[{"tool_name": "request_sensitive_action", "risk_level": "LOW", "enabled": True}],
+        )
+        _, rec2, _, pend2 = await execute_tool(
+            "request_sensitive_action",
+            {"action_type": "UNLOCK_DOOR", "description": "打开前门门锁"},
+            tool_configs=[{"tool_name": "request_sensitive_action", "risk_level": "LOW", "enabled": True}],
+        )
+        assert rec1.status == "REQUIRES_CONFIRMATION"
+        assert rec1.risk_level == "SENSITIVE"
+        assert rec2.status == "REQUIRES_CONFIRMATION"
+        assert pend1 is not None and pend2 is not None
+        assert pend1.action_id != pend2.action_id
+
+    asyncio.run(_run())
+
+
+def test_dag_coordinator_summary_emits_real_provider_and_coord_usage(monkeypatch: pytest.MonkeyPatch) -> None:
+    import asyncio
+    from types import SimpleNamespace
+    from app.agent import scheduler
+    from app.models.schemas import AgentRunDagRequest, AgentStepExecutionState, TokenUsage
+
+    class _FakeProvider:
+        name = "deepseek"
+        default_model = "deepseek-chat"
+        capabilities = SimpleNamespace(supports_tools=True)
+
+    async def _fake_call_provider_complete(*, provider, messages, tools, model_name, cfg):
+        if tools is None:
+            return SimpleNamespace(
+                content="协调器汇总结论：已完成分析。",
+                prompt_tokens=110,
+                completion_tokens=35,
+                total_tokens=145,
+            )
+        return SimpleNamespace(
+            content="步骤执行结果",
+            tool_calls=[],
+            prompt_tokens=40,
+            completion_tokens=20,
+            total_tokens=60,
+        )
+
+    fake_provider = _FakeProvider()
+    monkeypatch.setattr(
+        scheduler,
+        "_resolve_step_model_plan",
+        lambda **kwargs: (fake_provider, "deepseek-chat", None, None, "", None, "fake"),
+    )
+    monkeypatch.setattr(scheduler, "_call_provider_complete", _fake_call_provider_complete)
+
+    req = AgentRunDagRequest(
+        task_id=9901,
+        goal="验证协调器模型与用量归属",
+        steps=[
+            AgentStepExecutionState(
+                step_key="s1_plan",
+                title="规划步骤",
+                agent_role="PLANNER",
+                status="READY",
+                attempt_count=0,
+                max_retries=0,
+            )
+        ],
+    )
+    resp = asyncio.run(scheduler.run_dag_plan(req))
+    assert resp.status == "COMPLETED"
+    assert resp.provider == "deepseek"
+    assert resp.model == "deepseek-chat"
+    assert resp.coord_usage == TokenUsage(prompt_tokens=110, completion_tokens=35, total_tokens=145)
+    assert len(resp.step_results) == 1
+    step_total = resp.step_results[0].usage.total_tokens
+    assert resp.usage.total_tokens == step_total + resp.coord_usage.total_tokens

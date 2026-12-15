@@ -941,5 +941,145 @@ class MultiAgentIntegrationTests {
         assertFalse(String.valueOf(stepErr).contains("sk-test-1234567890"));
     }
 
+    @Test
+    void t024_dagRetryAttemptCountAndCoordinatorUsageLogged() throws Exception {
+        AuthUser u = registerUser("t024_ru", "ADMIN");
+        createModelProvider(u.token(), "deepseek", "T024 Provider", "deepseek-chat");
+        when(aiClientService.agentPlan(any())).thenReturn(Map.of(
+                "intent_type", "COMPLEX_DAG",
+                "execution_mode", "DAG",
+                "steps", List.of(
+                        Map.of("step_key", "s1_run", "title", "执行步骤", "agent_role", "EXECUTOR", "max_attempts", 3)
+                )
+        ));
+        String taskJson = mockMvc.perform(post("/api/agent/tasks")
+                        .header("Authorization", "Bearer " + u.token())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"goal\":\"验证重试计数与协调汇总用量\"}"))
+                .andExpect(status().isOk())
+                .andReturn().getResponse().getContentAsString(StandardCharsets.UTF_8);
+        long taskId = objectMapper.readTree(taskJson).get("id").asLong();
+
+        when(aiClientService.agentRunDag(any())).thenReturn(Map.of(
+                "status", "FAILED",
+                "error_message", "临时超时",
+                "step_results", List.of(
+                        Map.of("step_key", "s1_run", "status", "FAILED", "attempt_count", 1, "error_message", "临时超时")
+                )
+        ));
+        mockMvc.perform(post("/api/agent/tasks/" + taskId + "/execute")
+                        .header("Authorization", "Bearer " + u.token())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.steps[0].attemptCount").value(1));
+
+        mockMvc.perform(post("/api/agent/tasks/" + taskId + "/steps/s1_run/retry")
+                        .header("Authorization", "Bearer " + u.token()))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.steps[0].attemptCount").value(2));
+
+        ArgumentCaptor<Map<String, Object>> payloadCaptor = ArgumentCaptor.forClass(Map.class);
+        when(aiClientService.agentRunDag(payloadCaptor.capture())).thenReturn(Map.of(
+                "status", "COMPLETED",
+                "final_summary", "重试成功汇总",
+                "provider", "deepseek",
+                "model", "deepseek-chat",
+                "usage", Map.of("prompt_tokens", 150, "completion_tokens", 70, "total_tokens", 220),
+                "step_results", List.of(
+                        Map.of(
+                                "step_key", "s1_run",
+                                "status", "COMPLETED",
+                                "agent_role", "EXECUTOR",
+                                "assigned_provider", "deepseek",
+                                "assigned_model", "deepseek-chat",
+                                "model_policy_key", "chat_default",
+                                "attempt_count", 2,
+                                "output_summary", "步骤成功",
+                                "usage", Map.of("prompt_tokens", 100, "completion_tokens", 40, "total_tokens", 140)
+                        )
+                )
+        ));
+
+        mockMvc.perform(post("/api/agent/tasks/" + taskId + "/execute")
+                        .header("Authorization", "Bearer " + u.token())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.status").value("COMPLETED"))
+                .andExpect(jsonPath("$.steps[0].attemptCount").value(2));
+
+        @SuppressWarnings("unchecked")
+        List<Map<String, Object>> sentSteps = (List<Map<String, Object>>) payloadCaptor.getValue().get("steps");
+        assertEquals(1, ((Number) sentSteps.get(0).get("attempt_count")).intValue());
+
+        List<ModelUsageLogEntity> logs = modelUsageLogRepository.findTop50ByUserIdOrderByCreatedAtDescIdDesc(u.userId());
+        assertTrue(logs.stream().anyMatch(l ->
+                "coordinator_summary".equals(l.getSceneKey())
+                        && "deepseek".equals(l.getProviderCode())
+                        && "deepseek-chat".equals(l.getModelName())
+                        && l.getPromptTokens() == 50
+                        && l.getCompletionTokens() == 30
+                        && l.getTotalTokens() == 80));
+    }
+
+    @Test
+    void t024_coordinatorUsageExplicitAndUnknownFallback() throws Exception {
+        AuthUser u = registerUser("t024_cu_" + (System.nanoTime() % 1_000_000_000L), "MEMBER");
+        MvcResult createRes = mockMvc.perform(post("/api/agent/tasks")
+                        .header("Authorization", "Bearer " + u.token())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {
+                                  "goal": "验证 coordinator_summary 显式用量与 UNKNOWN 兜底",
+                                  "steps": [
+                                    {"stepKey": "s1_run", "title": "执行", "agentRole": "EXECUTOR"}
+                                  ]
+                                }
+                                """))
+                .andExpect(status().isOk())
+                .andReturn();
+        Long taskId = objectMapper.readTree(createRes.getResponse().getContentAsString()).get("id").asLong();
+
+        when(aiClientService.agentRunDag(any())).thenReturn(Map.of(
+                "status", "COMPLETED",
+                "final_summary", "未知模型汇总",
+                "coord_usage", Map.of("prompt_tokens", 60, "completion_tokens", 25, "total_tokens", 85),
+                "usage", Map.of("prompt_tokens", 160, "completion_tokens", 65, "total_tokens", 225),
+                "step_results", List.of(
+                        Map.of(
+                                "step_key", "s1_run",
+                                "status", "COMPLETED",
+                                "agent_role", "EXECUTOR",
+                                "assigned_provider", "deepseek",
+                                "assigned_model", "deepseek-chat",
+                                "model_policy_key", "chat_default",
+                                "attempt_count", 1,
+                                "output_summary", "步骤成功",
+                                "usage", Map.of("prompt_tokens", 100, "completion_tokens", 40, "total_tokens", 140)
+                        )
+                )
+        ));
+
+        mockMvc.perform(post("/api/agent/tasks/" + taskId + "/execute")
+                        .header("Authorization", "Bearer " + u.token())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.status").value("COMPLETED"));
+
+        List<ModelUsageLogEntity> logs = modelUsageLogRepository.findTop50ByUserIdOrderByCreatedAtDescIdDesc(u.userId());
+        List<ModelUsageLogEntity> coordLogs = logs.stream()
+                .filter(l -> "coordinator_summary".equals(l.getSceneKey()))
+                .toList();
+        assertEquals(1, coordLogs.size());
+        ModelUsageLogEntity coord = coordLogs.get(0);
+        assertEquals("UNKNOWN", coord.getProviderCode());
+        assertEquals("UNKNOWN", coord.getModelName());
+        assertEquals(85, coord.getTotalTokens());
+        int totalSum = logs.stream().filter(l -> taskId.equals(l.getAgentTaskId())).mapToInt(ModelUsageLogEntity::getTotalTokens).sum();
+        assertEquals(225, totalSum);
+    }
+
     private record AuthUser(Long userId, String username, String role, String token) {}
 }
