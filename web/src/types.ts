@@ -76,3 +76,437 @@ export interface AuditLog {
   detail: string
   createdAt: string
 }
+
+// ==========================================
+// M2.5 统一对话扩展契约
+// ==========================================
+
+export type AgentRole = 'PLANNER' | 'RESEARCHER' | 'EXECUTOR' | 'VERIFIER' | 'COORDINATOR'
+
+export type AgentTaskStatus =
+  | 'PENDING'
+  | 'PLANNING'
+  | 'RUNNING'
+  | 'WAITING_APPROVAL'
+  | 'PAUSED'
+  | 'COMPLETED'
+  | 'FAILED'
+  | 'CANCELLED'
+
+export type AgentStepStatus =
+  | 'PENDING'
+  | 'READY'
+  | 'RUNNING'
+  | 'WAITING_APPROVAL'
+  | 'COMPLETED'
+  | 'FAILED'
+  | 'SKIPPED'
+  | 'CANCELLED'
+
+export interface PendingActionSummary {
+  id: number
+  actionKey: string
+  actionType: string
+  description: string
+  status: 'PENDING' | 'APPROVED' | 'REJECTED' | string
+}
+
+export interface TokenUsageSummary {
+  prompt_tokens: number
+  completion_tokens: number
+  total_tokens: number
+}
+
+export interface AiPendingConfirmationSummary {
+  action_id: string
+  action_type: string
+  description: string
+  arguments: Record<string, string | number | boolean | null>
+  step_key?: string | null
+}
+
+export interface TaskWorkingMemoryEntry {
+  memory_key: string
+  content: string
+  source_step_key?: string | null
+}
+
+export interface AgentStepExecutionResult {
+  step_key: string
+  status: AgentStepStatus | string
+  agent_role: AgentRole | string
+  assigned_provider: string
+  assigned_model: string
+  model_policy_key: string
+  attempt_count: number
+  output_summary: string
+  output_payload: Record<string, unknown>
+  error_message: string | null
+  requires_approval: boolean
+  pending_confirmation: AiPendingConfirmationSummary | null
+  usage: TokenUsageSummary
+  latency_ms: number
+}
+
+/** SSE done 事件与 POST /api/chat 响应内嵌的 Agent DAG 执行摘要（SnakeCase，源自 ai-service AgentRunDagResponse） */
+export interface ChatAgentTaskSummary {
+  task_id: number | null
+  status: AgentTaskStatus | string
+  final_summary: string
+  step_results: AgentStepExecutionResult[]
+  citations?: KnowledgeCitationView[]
+  pending_confirmations?: AiPendingConfirmationSummary[]
+  working_memories?: TaskWorkingMemoryEntry[]
+  usage?: TokenUsageSummary
+}
+
+export interface StreamAgentTaskEvent {
+  task_id?: number | null
+  status: AgentTaskStatus | string
+  goal?: string
+  total_steps?: number
+  completed_steps?: number
+  final_summary?: string
+}
+
+export interface ChatSendRequest {
+  conversationId?: number
+  message: string
+  provider?: string
+  model?: string
+  providerConfigId?: number
+  sceneKey?: string
+  kbIds?: number[]
+  executionMode?: 'FAST' | 'DAG' | string
+}
+
+export interface ChatSendResponse {
+  conversationId: number
+  conversationTitle: string
+  reply: string
+  provider: string
+  model: string
+  toolCalls: ToolCallRecord[]
+  pendingActions: PendingActionSummary[]
+  citations: KnowledgeCitationView[]
+  agentTask: ChatAgentTaskSummary | null
+}
+
+// ==========================================
+// T-018 / T-019 多模型托管、路由与用量审计
+// ==========================================
+
+export interface ModelProviderView {
+  id: number
+  ownerUserId: number | null
+  providerCode: string
+  displayName: string
+  baseUrl: string
+  modelName: string
+  hasApiKey: boolean
+  apiKeyMask: string | null
+  temperature: number
+  maxTokens: number | null
+  supportsStreaming: boolean
+  supportsTools: boolean
+  supportsVision: boolean
+  supportsJson: boolean
+  enabled: boolean
+  isDefault: boolean
+  priority: number
+  lastCheckStatus: string | null
+  lastCheckMessage: string | null
+  lastCheckedAt: string | null
+  createdAt: string
+  updatedAt: string
+}
+
+export interface ModelProvidersListResponse {
+  providers: ModelProviderView[]
+  envProviders: ProviderInfo[]
+}
+
+export interface ModelProviderCreateRequest {
+  providerCode: string
+  displayName: string
+  baseUrl: string
+  modelName: string
+  apiKey?: string
+  temperature?: number
+  maxTokens?: number | null
+  supportsStreaming?: boolean
+  supportsTools?: boolean
+  supportsVision?: boolean
+  supportsJson?: boolean
+  enabled?: boolean
+  isDefault?: boolean
+  priority?: number
+  systemLevel?: boolean
+}
+
+export interface ModelProviderUpdateRequest {
+  providerCode?: string
+  displayName?: string
+  baseUrl?: string
+  modelName?: string
+  apiKey?: string
+  clearApiKey?: boolean
+  temperature?: number
+  maxTokens?: number | null
+  supportsStreaming?: boolean
+  supportsTools?: boolean
+  supportsVision?: boolean
+  supportsJson?: boolean
+  enabled?: boolean
+  isDefault?: boolean
+  priority?: number
+}
+
+export interface ModelTestResultView {
+  healthy: boolean
+  status: string
+  message: string
+  latencyMs: number | null
+  checkedAt: string
+  provider: ModelProviderView
+}
+
+export interface ModelRoutingPolicyUpdateRequest {
+  description?: string
+  primaryProviderId?: number | null
+  fallbackProviderId?: number | null
+  requireTools?: boolean
+  maxRetries?: number
+  enabled?: boolean
+}
+
+export interface ModelRoutingPolicyView {
+  sceneKey: string
+  description: string | null
+  primaryProviderId: number | null
+  fallbackProviderId: number | null
+  primaryProvider: ModelProviderView | null
+  fallbackProvider: ModelProviderView | null
+  requireTools: boolean
+  maxRetries: number
+  enabled: boolean
+  updatedByUserId: number | null
+  updatedAt: string
+}
+
+export interface ModelRoutingOverview {
+  policies: ModelRoutingPolicyView[]
+  standardScenes: string[]
+}
+
+export interface ModelUsageBreakdownView {
+  providerCode: string
+  modelName: string
+  requestCount: number
+  successCount: number
+  promptTokens: number
+  completionTokens: number
+  totalTokens: number
+}
+
+export interface ModelUsageLogView {
+  id: number
+  conversationId: number | null
+  agentTaskId: number | null
+  sceneKey: string | null
+  providerCode: string
+  modelName: string
+  routeReason: string | null
+  promptTokens: number
+  completionTokens: number
+  totalTokens: number
+  latencyMs: number
+  success: boolean
+  errorMessage: string | null
+  createdAt: string
+}
+
+export interface ModelUsageOverview {
+  totalRequests: number
+  successRequests: number
+  totalPromptTokens: number
+  totalCompletionTokens: number
+  totalTokens: number
+  byModel: ModelUsageBreakdownView[]
+  recentLogs: ModelUsageLogView[]
+}
+
+// ==========================================
+// T-020 知识库管理与混合检索
+// ==========================================
+
+export interface KnowledgeBaseCreateRequest {
+  name: string
+  description?: string
+  scopeType?: string
+  embeddingProvider?: string
+  embeddingModel?: string
+}
+
+export interface KnowledgeBaseView {
+  id: number
+  scopeType: string
+  name: string
+  description: string | null
+  embeddingProvider: string
+  embeddingModel: string
+  documentCount: number
+  totalChunks: number
+  createdAt: string
+  updatedAt: string
+}
+
+export interface KnowledgeDocumentView {
+  id: number
+  kbId: number
+  filename: string
+  fileExt: string
+  fileSize: number
+  sha256: string
+  status: string
+  chunkCount: number
+  errorMessage: string | null
+  createdAt: string
+  updatedAt: string
+}
+
+export interface KnowledgeSearchRequest {
+  query: string
+  topK?: number
+  scoreThreshold?: number
+}
+
+export interface KnowledgeCitationView {
+  kbId: number | null
+  kbName: string | null
+  docId: number | null
+  filename: string | null
+  chunkIndex: number
+  score: number
+  snippet: string
+}
+
+export interface KnowledgeSearchResponse {
+  query: string
+  citations: KnowledgeCitationView[]
+  wrappedContext: string
+}
+
+// ==========================================
+// T-021 / T-022 Agent DAG 控制面、工具与分层记忆
+// ==========================================
+
+export interface AgentTaskCreateRequest {
+  goal: string
+  conversationId?: number
+  turnId?: string
+  entryChannel?: 'WEB_CHAT' | 'VOICE_WS' | 'API' | string
+  executionMode?: 'FAST' | 'DAG' | string
+  maxSteps?: number
+  timeoutSeconds?: number
+  kbIds?: number[]
+  provider?: string
+  model?: string
+  providerConfigId?: number
+  sceneKey?: string
+}
+
+export interface AgentTaskStepView {
+  id: number
+  taskId: number
+  stepKey: string
+  title: string
+  agentRole: AgentRole | string
+  priority: number
+  dependsOn: string[]
+  conflictKey: string | null
+  modelPolicyKey: string | null
+  assignedProviderCode: string | null
+  assignedModelName: string | null
+  requiresApproval: boolean
+  pendingActionId: number | null
+  status: AgentStepStatus | string
+  attemptCount: number
+  maxAttempts: number
+  timeoutSeconds: number
+  inputJson: string | null
+  outputJson: string | null
+  errorMessage: string | null
+  createdAt: string
+  updatedAt: string
+}
+
+/** GET /api/agent/tasks/{id} 返回的完整持久化工单详情（CamelCase，源自 Java AgentTaskView） */
+export interface AgentTaskView {
+  id: number
+  userId: number
+  conversationId: number | null
+  turnId: string | null
+  entryChannel: 'WEB_CHAT' | 'VOICE_WS' | 'API' | string
+  goal: string
+  intentType: string | null
+  executionMode: 'FAST' | 'DAG' | string
+  status: AgentTaskStatus | string
+  maxSteps: number
+  timeoutSeconds: number
+  planJson: string | null
+  finalSummary: string | null
+  errorMessage: string | null
+  createdAt: string
+  updatedAt: string
+  completedAt: string | null
+  steps: AgentTaskStepView[]
+}
+
+export interface AgentToolConfigView {
+  id: number
+  toolName: string
+  displayName: string
+  description: string
+  riskLevel: string
+  enabled: boolean
+  timeoutSeconds: number
+  updatedByUserId: number | null
+  createdAt: string
+  updatedAt: string
+}
+
+export interface AgentToolUpdateRequest {
+  displayName?: string
+  description?: string
+  riskLevel?: string
+  enabled?: boolean
+  timeoutSeconds?: number
+}
+
+export interface LayeredMemoryUpsertRequest {
+  memoryLayer: string
+  scopeRef?: string
+  memoryKey?: string
+  content: string
+  sourceType?: string
+  sourceRef?: string
+  confidence?: number
+  expiresAt?: string
+}
+
+export interface LayeredMemoryView {
+  id: number
+  userId: number
+  memoryLayer: string
+  scopeRef: string | null
+  memoryKey: string | null
+  content: string
+  sourceType: string | null
+  sourceRef: string | null
+  confidence: number
+  expiresAt: string | null
+  active: boolean
+  createdAt: string
+  updatedAt: string
+}

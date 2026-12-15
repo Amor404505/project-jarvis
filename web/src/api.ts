@@ -1,11 +1,38 @@
 import type {
+  AgentStepExecutionResult,
+  AgentTaskCreateRequest,
+  AgentTaskView,
+  AgentToolConfigView,
+  AgentToolUpdateRequest,
   AuditLog,
   AuthResponse,
+  ChatAgentTaskSummary,
   ChatMessage,
+  ChatSendRequest,
+  ChatSendResponse,
   Conversation,
+  KnowledgeBaseCreateRequest,
+  KnowledgeBaseView,
+  KnowledgeCitationView,
+  KnowledgeDocumentView,
+  KnowledgeSearchRequest,
+  KnowledgeSearchResponse,
+  LayeredMemoryUpsertRequest,
+  LayeredMemoryView,
   MemoryItem,
+  ModelProviderCreateRequest,
+  ModelProviderUpdateRequest,
+  ModelProviderView,
+  ModelProvidersListResponse,
+  ModelRoutingOverview,
+  ModelRoutingPolicyUpdateRequest,
+  ModelRoutingPolicyView,
+  ModelTestResultView,
+  ModelUsageOverview,
   PendingAction,
+  PendingActionSummary,
   ProviderInfo,
+  StreamAgentTaskEvent,
   TodoItem,
   ToolCallRecord,
   UserInfo,
@@ -28,7 +55,7 @@ export function setToken(token: string | null): void {
 async function request<T>(path: string, options: RequestInit = {}): Promise<T> {
   const token = getToken()
   const headers = new Headers(options.headers)
-  if (!headers.has('Content-Type') && options.body) {
+  if (!headers.has('Content-Type') && options.body && !(options.body instanceof FormData)) {
     headers.set('Content-Type', 'application/json')
   }
   if (token) {
@@ -90,26 +117,160 @@ export const api = {
       body: JSON.stringify({ approve }),
     }),
   auditLogs: () => request<AuditLog[]>('/audit-logs'),
+
+  // M2.5 同步对话（复用统一契约）
+  sendChat: (body: ChatSendRequest) =>
+    request<ChatSendResponse>('/chat', {
+      method: 'POST',
+      body: JSON.stringify(body),
+    }),
+
+  // T-018 / T-019 多模型托管、路由与用量审计
+  modelProviders: () => request<ModelProvidersListResponse>('/models/providers'),
+  createModelProvider: (body: ModelProviderCreateRequest) =>
+    request<ModelProviderView>('/models/providers', {
+      method: 'POST',
+      body: JSON.stringify(body),
+    }),
+  updateModelProvider: (id: number, body: ModelProviderUpdateRequest) =>
+    request<ModelProviderView>(`/models/providers/${id}`, {
+      method: 'PUT',
+      body: JSON.stringify(body),
+    }),
+  toggleModelProvider: (id: number) =>
+    request<ModelProviderView>(`/models/providers/${id}/toggle`, {
+      method: 'PATCH',
+    }),
+  setDefaultModelProvider: (id: number) =>
+    request<ModelProviderView>(`/models/providers/${id}/default`, {
+      method: 'POST',
+    }),
+  deleteModelProvider: (id: number) =>
+    request<{ status: string }>(`/models/providers/${id}`, {
+      method: 'DELETE',
+    }),
+  testModelProvider: (id: number) =>
+    request<ModelTestResultView>(`/models/providers/${id}/test`, {
+      method: 'POST',
+    }),
+  modelRouting: () => request<ModelRoutingOverview>('/models/routing'),
+  updateModelRouting: (sceneKey: string, body: ModelRoutingPolicyUpdateRequest) =>
+    request<ModelRoutingPolicyView>(`/models/routing/${encodeURIComponent(sceneKey)}`, {
+      method: 'PUT',
+      body: JSON.stringify(body),
+    }),
+  modelUsage: () => request<ModelUsageOverview>('/models/usage'),
+
+  // T-020 知识库管理、文档与混合检索调试
+  knowledgeBases: () => request<KnowledgeBaseView[]>('/knowledge/bases'),
+  createKnowledgeBase: (body: KnowledgeBaseCreateRequest) =>
+    request<KnowledgeBaseView>('/knowledge/bases', {
+      method: 'POST',
+      body: JSON.stringify(body),
+    }),
+  deleteKnowledgeBase: (id: number) =>
+    request<{ status: string }>(`/knowledge/bases/${id}`, {
+      method: 'DELETE',
+    }),
+  knowledgeDocuments: (kbId: number) =>
+    request<KnowledgeDocumentView[]>(`/knowledge/bases/${kbId}/documents`),
+  uploadKnowledgeDocument: (kbId: number, file: File) => {
+    const formData = new FormData()
+    formData.append('file', file)
+    return request<KnowledgeDocumentView>(`/knowledge/bases/${kbId}/documents`, {
+      method: 'POST',
+      body: formData,
+    })
+  },
+  reindexKnowledgeDocument: (docId: number) =>
+    request<KnowledgeDocumentView>(`/knowledge/documents/${docId}/reindex`, {
+      method: 'POST',
+    }),
+  deleteKnowledgeDocument: (docId: number) =>
+    request<{ status: string }>(`/knowledge/documents/${docId}`, {
+      method: 'DELETE',
+    }),
+  searchKnowledgeBase: (kbId: number, body: KnowledgeSearchRequest) =>
+    request<KnowledgeSearchResponse>(`/knowledge/bases/${kbId}/search`, {
+      method: 'POST',
+      body: JSON.stringify(body),
+    }),
+
+  // T-021 / T-022 Agent 任务控制面、工具配置与分层记忆
+  agentTasks: () => request<AgentTaskView[]>('/agent/tasks'),
+  agentTask: (id: number) => request<AgentTaskView>(`/agent/tasks/${id}`),
+  createAgentTask: (body: AgentTaskCreateRequest) =>
+    request<AgentTaskView>('/agent/tasks', {
+      method: 'POST',
+      body: JSON.stringify(body),
+    }),
+  executeAgentTask: (id: number, kbIds?: number[]) =>
+    request<AgentTaskView>(`/agent/tasks/${id}/execute`, {
+      method: 'POST',
+      body: JSON.stringify(kbIds ? { kbIds } : {}),
+    }),
+  pauseAgentTask: (id: number) =>
+    request<AgentTaskView>(`/agent/tasks/${id}/pause`, { method: 'POST' }),
+  resumeAgentTask: (id: number) =>
+    request<AgentTaskView>(`/agent/tasks/${id}/resume`, { method: 'POST' }),
+  cancelAgentTask: (id: number) =>
+    request<AgentTaskView>(`/agent/tasks/${id}/cancel`, { method: 'POST' }),
+  retryAgentStep: (taskId: number, stepKey: string) =>
+    request<AgentTaskView>(`/agent/tasks/${taskId}/steps/${encodeURIComponent(stepKey)}/retry`, {
+      method: 'POST',
+    }),
+  tools: () => request<AgentToolConfigView[]>('/tools'),
+  updateTool: (toolName: string, body: AgentToolUpdateRequest) =>
+    request<AgentToolConfigView>(`/tools/${encodeURIComponent(toolName)}`, {
+      method: 'PUT',
+      body: JSON.stringify(body),
+    }),
+  toggleTool: (toolName: string) =>
+    request<AgentToolConfigView>(`/tools/${encodeURIComponent(toolName)}/toggle`, {
+      method: 'PATCH',
+    }),
+  layeredMemories: (layer?: string, scopeRef?: string) => {
+    const params = new URLSearchParams()
+    if (layer) params.set('layer', layer)
+    if (scopeRef) params.set('scopeRef', scopeRef)
+    const qs = params.toString()
+    return request<LayeredMemoryView[]>(`/memories/layered${qs ? `?${qs}` : ''}`)
+  },
+  upsertLayeredMemory: (body: LayeredMemoryUpsertRequest) =>
+    request<LayeredMemoryView>('/memories/layered', {
+      method: 'POST',
+      body: JSON.stringify(body),
+    }),
+  deleteLayeredMemory: (id: number) =>
+    request<{ status: string }>(`/memories/layered/${id}`, {
+      method: 'DELETE',
+    }),
+}
+
+export interface StreamDonePayload {
+  conversationId: number
+  conversationTitle: string
+  reply: string
+  provider: string
+  model: string
+  toolCalls: ToolCallRecord[]
+  pendingActions: PendingActionSummary[]
+  citations?: KnowledgeCitationView[]
+  agentTask?: ChatAgentTaskSummary | null
 }
 
 export interface StreamCallbacks {
   onConversation?: (data: { conversationId: number; title: string }) => void
   onToken?: (text: string) => void
   onTool?: (tool: ToolCallRecord) => void
-  onDone?: (data: {
-    conversationId: number
-    conversationTitle: string
-    reply: string
-    provider: string
-    model: string
-    toolCalls: ToolCallRecord[]
-    pendingActions: PendingAction[]
-  }) => void
+  onAgentTask?: (data: StreamAgentTaskEvent) => void
+  onAgentStep?: (step: AgentStepExecutionResult) => void
+  onDone?: (data: StreamDonePayload) => void
   onError?: (message: string) => void
 }
 
 export async function streamChat(
-  body: { conversationId?: number; message: string; provider?: string },
+  body: ChatSendRequest,
   callbacks: StreamCallbacks,
 ): Promise<void> {
   const token = getToken()
@@ -162,6 +323,8 @@ export async function streamChat(
       if (eventName === 'conversation') callbacks.onConversation?.(parsed)
       else if (eventName === 'token') callbacks.onToken?.(parsed.text || '')
       else if (eventName === 'tool') callbacks.onTool?.(parsed)
+      else if (eventName === 'agent_task') callbacks.onAgentTask?.(parsed)
+      else if (eventName === 'agent_step') callbacks.onAgentStep?.(parsed)
       else if (eventName === 'done') {
         receivedTerminalEvent = true
         callbacks.onDone?.(parsed)
