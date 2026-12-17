@@ -1,7 +1,9 @@
 package com.jarvis.core.controller;
 
 import com.jarvis.core.dto.ApiDtos.AuthResponse;
+import com.jarvis.core.dto.ApiDtos.DeviceSessionView;
 import com.jarvis.core.dto.ApiDtos.LoginRequest;
+import com.jarvis.core.dto.ApiDtos.RefreshTokenRequest;
 import com.jarvis.core.dto.ApiDtos.RegisterRequest;
 import com.jarvis.core.dto.ApiDtos.UserInfo;
 import com.jarvis.core.dto.ApiDtos.WsTicketResponse;
@@ -13,6 +15,8 @@ import org.springframework.http.HttpStatus;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.web.bind.annotation.*;
 import org.springframework.web.server.ResponseStatusException;
+
+import java.util.List;
 
 @RestController
 @RequestMapping("/api/auth")
@@ -34,6 +38,24 @@ public class AuthController {
     @PostMapping("/login")
     public AuthResponse login(@Valid @RequestBody LoginRequest req) {
         return authService.login(req);
+    }
+
+    @PostMapping("/refresh")
+    public AuthResponse refresh(@Valid @RequestBody RefreshTokenRequest req) {
+        return authService.refreshToken(req);
+    }
+
+    @GetMapping("/sessions")
+    public List<DeviceSessionView> sessions(@AuthenticationPrincipal UserPrincipal user) {
+        return authService.listDeviceSessions(user.userId());
+    }
+
+    @DeleteMapping("/sessions/{sessionId}")
+    public void revokeSession(
+            @AuthenticationPrincipal UserPrincipal user,
+            @PathVariable Long sessionId
+    ) {
+        authService.revokeDeviceSession(user.userId(), sessionId);
     }
 
     @GetMapping("/me")

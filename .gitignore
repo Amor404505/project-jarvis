@@ -24,6 +24,11 @@ desktop/node_modules/
 desktop/dist/
 desktop/dist-test/
 desktop/release/
+mobile/node_modules/
+mobile/dist/
+mobile/android/build/
+mobile/android/.gradle/
+mobile/ios/App/Pods/
 build/
 *.tsbuildinfo
 
