@@ -2,13 +2,13 @@
 
 个人与家庭 AI 智能平台（多端客户端 + 家庭 AI 中枢）。
 
-## 阶段一 MVP 目录结构
+## 阶段与当前能力总览
 
-- `server/`：Java 21 + Spring Boot 3.4 主后端（JWT 认证、MySQL 持久化、待办/记忆管理、敏感操作审批与审计日志）
-- `ai-service/`：Python FastAPI AI 能力层（统一 `ModelProvider` 模型路由：DeepSeek / OpenAI / Ollama / Mock、工具调用、SSE 流式输出）
-- `web/`：React + TypeScript + Vite Web 控制台
-- `deploy/`：本地开发一键启停脚本（`start-dev.ps1` / `stop-dev.ps1`）
-- `docs/`：需求基线文档（[requirements.md](docs/requirements.md)）
+- `server/`：Java 21 + Spring Boot 3.4 主后端（JWT 认证、MySQL 持久化、多模型管理/路由、知识库、Agent DAG、待办/记忆、敏感操作审批、审计日志、M07 智能家居统一控制与虚拟 IoT / Home Assistant 适配器）
+- `ai-service/`：Python FastAPI AI 能力层（统一 `ModelProvider` 模型路由、DAG 多 Agent 调度、Qdrant+BM25 混合 RAG、15 个受治理工具含智能家居控制、语音 WS 引擎）
+- `web/`：React 19 + TypeScript + Vite + Three.js Web 控制台（对话与工作流、智能家居控制中枢、JARVIS Home 3D 家庭数字孪生、多模型管理、知识库）
+- `deploy/`：本地开发一键启停脚本（`start-dev.ps1` / `stop-dev.ps1` / `jarvis-console.ps1`）
+- `docs/`：需求基线（[requirements.md](docs/requirements.md)）、历史需求继承矩阵（[historical-requirements-inheritance.md](docs/historical-requirements-inheritance.md)）、系统架构（[SYSTEM_ARCHITECTURE.md](docs/architecture/SYSTEM_ARCHITECTURE.md)）、3D 架构规范（[3D_HOME_ARCHITECTURE.md](docs/3d-home/3D_HOME_ARCHITECTURE.md)）、总任务台账（[P-ALL-MASTER-PLAN.md](docs/task-management/P-ALL-MASTER-PLAN.md)）与验收报告（[P0-P3-VERIFICATION-REPORT.md](docs/testing/P0-P3-VERIFICATION-REPORT.md)）
 
 ## 前置环境要求
 

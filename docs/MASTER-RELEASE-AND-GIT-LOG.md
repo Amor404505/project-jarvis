@@ -1,0 +1,27 @@
+# Project JARVIS｜阶段发布与本地 Git 提交台账（MASTER-RELEASE-AND-GIT-LOG）
+
+> **Git 策略**：本地分阶段提交至 `master`，**严禁 `git push`、`git tag` 或公开发布**，最终由 Human Supervisor 统一审阅并决定推送。  
+> **起始基线**：`4469a165b4ecdc8be65c4b497e9435ede3dfa9bd`（`feat(jarvis): complete T-024 integration regression`）
+
+---
+
+## 1. 阶段提交记录表
+
+| 阶段 | 任务编号 | Commit SHA（完整） | Commit Message | 修改范围摘要 | 测试与 Verifier 结论 |
+|---|---|---|---|---|---|
+| 基线 | `T-024` | `4469a165b4ecdc8be65c4b497e9435ede3dfa9bd` | `feat(jarvis): complete T-024 integration regression` | M2.5 回归收口 | 历史基线已验收 **GO** |
+| **阶段 0（Pre-M3）** | `T-029`–`T-032`, `T-039`–`T-041`, `T-049` | *待阶段 0 验收后填入* | `docs(plan): establish P0-P3 baseline and master auto-dev roadmap`<br/>`fix(smart-home): complete P2/P3 baseline and T-049 security remediation` | 文档台账 + P2/P3 底座 + `T-049` 全栈加固 | `mvn test` 51 PASS、`pytest` 67 PASS、`web build` PASS、Browser E2E & Verifier 待填 |
+| **阶段 1（M3）** | `T-014`, `T-013-P3`, `T-015`, `T-051` | *待执行* | `feat(voice): ...` / `feat(desktop): ...` / `feat(pet): ...` | Web 语音 + Electron 桌面端 + 小狗基础框架 | 待执行 |
+| **阶段 2（M4）** | `T-034`, `T-027`, `T-052`, `T-035`, `T-036`, `T-043`, `T-046`, `T-053` | *待执行* | `feat(agent): ...` / `feat(ai): ...` / `feat(smart-home): ...` | AI 核心与家庭智能深化 | 待执行 |
+| **阶段 3（M5）** | `T-037`, `T-054`, `T-047` | *待执行* | `feat(android): ...` / `feat(ios): ...` / `feat(tablet): ...` | 移动端与玄关中控屏 | 待执行 |
+| **阶段 4（M6）** | `T-038`, `T-048`, `T-055` | *待执行* | `feat(deploy): ...` / `feat(backup): ...` / `feat(update): ...` | Win 服务器部署、备份恢复与更新 | 待执行 |
+| **阶段 5（M7）** | `T-056` | *待执行* | `feat(platform): ...` / `feat(plugin): ...` | 多家庭隔离与插件化体系 | 待执行 |
+| **阶段 6（3D 调研+总交付）** | `3D-EVAL`, `FINAL-DOCS` | *待执行* | `docs(research): ...` / `docs(release): ...` | 3D 独立调研报告与最终交付文档 | 待执行 |
+
+---
+
+## 2. 严禁跟踪清单（Commit 前必须核查）
+
+- `.env`、`*.key`、`*.pem`
+- `docs/dfc26b2ceae0552fc1219cd8125d3d5e.mp4`、`docs/项目设计执行方案.txt`
+- `logs/`、`data/`、`target/`、`dist/`、`node_modules/`、`.venv/`、大型模型文件（`*.bin`, `*.onnx`, `*.gguf`）

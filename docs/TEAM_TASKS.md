@@ -1,14 +1,15 @@
 # Project JARVIS｜研发团队任务看板与交接台账
 
-> 本文件为活跃任务与近期交接入口；热态基线见 [CURRENT_STATE.md](./context/CURRENT_STATE.md)，生效决策见 [ACTIVE_DECISIONS.md](./context/ACTIVE_DECISIONS.md)，分层索引见 [CONTEXT_INDEX.md](./context/CONTEXT_INDEX.md)，完整协议见 [多智能体研发团队执行协议 v1.3.md](./多智能体研发团队执行协议%20v1.3.md)。
+> 本文件为活跃任务与近期交接入口；热态基线见 [CURRENT_STATE.md](./context/CURRENT_STATE.md)，生效决策见 [ACTIVE_DECISIONS.md](./context/ACTIVE_DECISIONS.md)，分层索引见 [CONTEXT_INDEX.md](./context/CONTEXT_INDEX.md)，产品连续性与新路线图见 [PRODUCT_ROADMAP.md](./product/PRODUCT_ROADMAP.md)，完整协议见 [多智能体研发团队执行协议 v1.3.md](./多智能体研发团队执行协议%20v1.3.md)。
 
 ---
 
 ## 1. 当前基线入口
 
-- **当前阶段**：**M2.5 进行中**（`T-017`–`T-022` 已提交至 `ec78eda`；`T-025`/`T-026` 已提交至 `09c6e6f`；**`T-023-1`～`T-023-6` 全部完成并获独立 Verifier 最终 `GO`，当前工作区保留 4 个修改文件 + 7 个新增文件待提交审批**；`T-027`/`T-028` 暂缓；**下一待启动任务为 `T-024`（M2.5 整体验收与后续回归）**）。
-- **热态与决策**：完整当前基线、Git 状态、阻塞边界与生效技术决策已抽离至 [CURRENT_STATE.md](./context/CURRENT_STATE.md) 与 [ACTIVE_DECISIONS.md](./context/ACTIVE_DECISIONS.md)。
-- **历史归档（L3）**：`T-001`–`T-022` 全量任务、7 项历史遗留观察与 M2/M2.5 前期决策已无损归档至 [TASKS_HISTORY_T001_T022.md](./context/archive/TASKS_HISTORY_T001_T022.md)。
+- **当前阶段**：**Pre-M3（`T-049` 安全加固与 P0–P3 底座）开发与实测完成，即将提交本地阶段 Commit 并放行 M3**（`T-050` 维持 `DEFERRED` 且与 M3 无依赖阻塞，3D 业务代码保持冻结；`T-016` 待照片、`T-027` 并入 M4）。总控路线见 [MASTER-ROADMAP.md](./MASTER-ROADMAP.md)，需求覆盖见 [MASTER-REQUIREMENTS-COVERAGE.md](./MASTER-REQUIREMENTS-COVERAGE.md)，执行计划见 [MASTER-AUTODEV-EXECUTION-PLAN.md](./MASTER-AUTODEV-EXECUTION-PLAN.md)。
+- **热态与决策**：完整当前基线、Git 状态、阻塞边界与生效技术决策见 [CURRENT_STATE.md](./context/CURRENT_STATE.md) 与 [ACTIVE_DECISIONS.md](./context/ACTIVE_DECISIONS.md)。
+- **产品规划与连续性基线**：全项目历史连续性（**45 项历史追踪项**：T 系列 30 项 + 非 T 系列 15 项；39 项已完成并验收）、**52 项产品功能**完成度、追踪矩阵与 M3+ 重建路线图位于 [docs/product/](./product/PRODUCT_ROADMAP.md)。
+- **历史归档（L3）**：`T-001`–`T-022` 全量任务、7 项历史遗留观察与 M2/M2.5 前期决策无损归档于 [TASKS_HISTORY_T001_T022.md](./context/archive/TASKS_HISTORY_T001_T022.md)。
 
 ---
 
@@ -17,23 +18,31 @@
 | 任务 ID | 所属里程碑 | 目标 | 逻辑负责人 | 依赖 | 允许改动范围 | 状态 | Verifier 结论 |
 | --- | --- | --- | --- | --- | --- | --- | --- |
 | T-001～T-022 | M1 / M2 / M2.5 前期 | 已验收并提交的历史任务全量记录（含 `T-013-P1/P2/P3`、`T-017`–`T-022`，已提交至 `ec78eda`） | Coordinator + 各执行/验收角色 | — | 已无损归档至 [TASKS_HISTORY_T001_T022.md](./context/archive/TASKS_HISTORY_T001_T022.md) | **已归档** | **见归档明细** |
-| T-014 | M2 语音 | **预留编号（M2 Web 语音交互）**：前端麦克风采集、`@ricky0123/vad-web`、`tts_segment` MP3 分段播放与打断交互 | — | `T-013` | `web/` | **预留（未启动）** | — |
-| T-015 | M3 桌面端 | **预留编号（M3 Windows 桌面端基座）**：独立 Windows 桌面应用框架搭建与核心对话/语音接入 | — | `M2` | 未来 `desktop/` | **预留（未启动，严禁覆盖）** | — |
-| T-016 | M3 桌面伙伴 | **预留编号（M3 桌面悬浮小狗伙伴）**：基于用户提供真实小狗照片的自然动作状态机与桌面协同 | — | `T-015` | 未来 `desktop/` | **预留（未启动，严禁覆盖）** | — |
-| T-023 | M2.5 前端 | **批次 G：Web 统一工作流、多模型与知识库管理界面**：模型管理与测活页、知识库管理与检索调试页、统一对话页 DAG 进展/审批与引用角标及 `browser` 实测 | `@frontend` + `browser` + `@verifier` | `T-018, T-019, T-020, T-022` | `web/` | **已完成（T-023-1～T-023-6 全部完成，待提交审批）** | 独立 Verifier 最终 **GO**（`7 PASS / 0 FAIL / 0 待确认`）；Browser E2E 全通；Human Supervisor 已批复验收 |
-| T-024 | M2.5 整体验收 | **批次 H：全链路集成回归、安全测试与总验收**：M1 SSE + M2 语音 WS + 多模型 + RAG + 多 Agent 联合实测、`docs/learning/` 沉淀与独立 Verifier 总验收 | Coordinator + `@verifier` | `T-023` | 测试、`docs/learning/`、`docs/TEAM_TASKS.md` | **待启动** | — |
-| T-025 | 上下文治理 | 建设 `docs/context/` 热数据入口、无损归档 `T-001`–`T-022` 历史交接、瘦身 `TEAM_TASKS.md` 并保持轻量 `GEMINI.md` | Coordinator + `@verifier` | `ec78eda` | `docs/context/`、`docs/TEAM_TASKS.md`、`GEMINI.md` | **已完成（7b2a73e 追认 + 状态收口）** | T-025/T-026 联合实质核验 11/11 PASS（含 T-025 分层/归档/链接）；原始 Verifier NO-GO（V1.1 门禁异常）；Human Supervisor 路径 B 追认；最终状态：**GO** |
-| T-026 | 上下文治理 | 新增 `jarvis-context-handoff` 技能、子 Agent 最小 Brief 模板与 `context-hygiene.md`，升级现有 4 个 Skills | Coordinator + `@verifier` | `T-025` | `.agents/skills/`、`.agents/rules/context-hygiene.md` | **已完成（7b2a73e 追认 + 状态收口）** | T-025/T-026 联合实质核验 11/11 PASS（含 T-026 技能/规范）；原始 Verifier NO-GO（V1.1 门禁异常）；Human Supervisor 路径 B 追认；最终状态：**GO** |
-| T-027 | 上下文治理 | 项目级生命周期 Hooks 与上下文预算监控脚本（`T-027`） | — | `T-026` | `.agents/hooks*`、脚本（本轮禁止创建） | **暂缓（未批准实施）** | — |
-| T-028 | 上下文治理 | 新窗口冷启动实测与预算达标验证（含 25k–45k Token 启动开销实测） | — | `T-026, T-027` | 只读实测 | **暂缓（未批准实施）** | — |
+| T-014 | M2 语音（并入 `P-M3B`） | **预留编号（M2 Web 语音交互）**：前端麦克风采集、`@ricky0123/vad-web`、`tts_segment` MP3 分段播放与打断交互 | — | `T-013` | `web/` | **预留（未启动）** | — |
+| T-015 | M3 桌面端（`P-M3C`） | **预留编号（M3 Windows 桌面端基座）**：独立 Windows 桌面壳、Web 承载、悬浮窗、JARVIS 状态订阅与基础交互（**不因缺小狗照片阻塞**） | — | `M2` | 未来 `desktop/` | **预留（未启动，严禁覆盖）** | — |
+| T-016 | M3 桌面伙伴（`P-M3C`） | **预留编号（M3 桌面悬浮小狗伙伴）**：基于用户提供真实小狗照片的真实外观还原与动作素材定型（待照片后解锁） | — | `T-015` | 未来 `desktop/` | **预留（未启动，严禁覆盖）** | — |
+| T-023 | M2.5 前端 | **批次 G：Web 统一工作流、多模型与知识库管理界面**（已提交至 `dee77b7`） | `@frontend` + `browser` + `@verifier` | `T-018, T-019, T-020, T-022` | `web/` | **已完成并提交（`dee77b7`）** | 独立 Verifier **GO**（`7 PASS / 0 FAIL`）；Browser E2E 全通 |
+| T-024 | M2.5 整体验收 | **批次 H：全链路集成回归、安全测试与总验收**（含敏感动作提示修复、`coordinator_summary` 成本归属修复、ADMIN 路由与 DAG 重试 Browser E2E，已提交至 `4469a16`） | Coordinator + `browser` + `@verifier` | `T-023` | `ai-service/`、`server/`、`web/`（已收口） | **已完成并提交（`4469a16`）** | `pytest` 62、`mvn test` 40、`tsc/build` PASS；Browser E2E & 独立 Verifier **GO** |
+| T-025 | 上下文治理 | 建设 `docs/context/` 热数据入口、无损归档 `T-001`–`T-022` 历史交接、瘦身 `TEAM_TASKS.md` 并保持轻量 `GEMINI.md` | Coordinator + `@verifier` | `ec78eda` | `docs/context/`、`docs/TEAM_TASKS.md`、`GEMINI.md` | **已完成（7b2a73e 追认 + 09c6e6f 收口）** | T-025/T-026 联合实质核验 11/11 PASS；路径 B 追认最终 **GO** |
+| T-026 | 上下文治理 | 新增 `jarvis-context-handoff` 技能、子 Agent 最小 Brief 模板与 `context-hygiene.md`，升级现有 4 个 Skills | Coordinator + `@verifier` | `T-025` | `.agents/skills/`、`.agents/rules/context-hygiene.md` | **已完成（7b2a73e 追认 + 09c6e6f 收口）** | T-025/T-026 联合实质核验 11/11 PASS；路径 B 追认最终 **GO** |
+| T-027 | 上下文治理（并入 `P-M4`） | 项目级生命周期 Hooks 与预算阈值/熔断（**继承现有 `model_usage_logs` 与 Token/成本统计**，不重建独立用量系统） | — | `T-026` | `.agents/hooks*`、脚本（本轮禁止创建） | **暂缓（未批准实施）** | — |
+| T-028 | 上下文治理（并入 `P-M4`） | 新窗口冷启动实测与跨聊天恢复（**继承 `T-025`/`T-026` 与现有会话/记忆/知识库/任务状态**，不重复建独立记忆系统） | — | `T-026, T-027` | 只读实测 | **暂缓（未批准实施）** | — |
 
-### 2.1 T-024 / 后续集成回归登记事项（来自 T-023 验收观察）
-1. **ADMIN 角色场景路由策略保存真实浏览器测试**：验证管理员账号修改并保存 `routing/{sceneKey}` 的完整交互与持久化。
-2. **DAG 失败步骤重试真实浏览器测试**：制造受控失败步骤并实测步骤级 `retry` 按钮恢复流转。
-3. **模型测活 `UNREACHABLE` / API 鉴权失败问题排查**：核查外部模型连接测试异常与鉴权提示边界。
-4. **DAG Token 消耗、调用次数和成本统计**：核对多 Agent DAG 运行时的 Token 汇总、调用次数记录与成本统计口径。
-5. **敏感操作重复触发的 Agent 层安全保障**：防止同一会话连续请求同一敏感操作时模型口头复述而跳过 `request_sensitive_action`。
-6. **Citations 跨页签状态保留体验优化**：评估在切换 `#/models` / `#/knowledge` 后切回 `#/chat` 时保留当轮内存中引用角标的体验方案。
+| T-029 | P0 审计继承 | 全量审计、历史需求继承矩阵、开源选型扩展、架构与契约冻结 | Coordinator + Architect | `4469a16` | `docs/` | **已完成并验收** | **GO**（Verifier 核查 PASS） |
+| T-030 | P2 智能家居 | 增量 6 表 SQL 迁移、`VirtualIoTAdapter`（11 房/26 设备/8 场景）与 `PendingAction` 敏感审批闭环 | `@backend` + `@verifier` | `T-029` | `docs/db/`、`server/.../smarthome/` | **已完成并验收** | `mvn test` 45/45 + **GO** |
+| T-031 | P2 智能家居 | `HomeAssistantAdapter`（AES-GCM Token 脱敏）、SSE 事件流与摄像头/能源/户型后端接口 | `@backend` + `@verifier` | `T-030` | `server/.../smarthome/` | **已完成并验收** | `SmartHomeAndFloorPlanTests` + **GO** |
+| T-032 | P2 智能家居 | Web 智能家居控制台（`SmartHomePage.tsx`）+ 修复 `T-024` `MEMBER` 按钮置灰观察项 | `@frontend` + `browser` | `T-030, T-031` | `web/src/` | **已完成并验收** | Browser E2E PASS + **GO** |
+| T-039 | P2 AI 工具 | 新增 4 个智能家居治理工具（含门锁/总闸升级 `PendingConfirmation`）并接入 `ChatService` | `@ai` + `@backend` | `T-030` | `ai-service/`、`server/` | **已完成并验收** | `pytest` 66/66 + **GO** |
+| T-040 | P3 3D 数字孪生 | Three.js 强解耦 `home3d/` 引擎、4 套视觉风格预设与 `docs/test.jpg` 示例户型建模 | `@frontend` (3D) | `T-029` | `web/src/home3d/` | **已完成并验收** | 解耦核查 PASS + `npm run build` PASS |
+| T-041 | P3 3D 数字孪生 | 3D 交互页（`Home3DPage.tsx`）、SSE 状态联动、设备控制抽屉与真实户型上传校准底座 | `@frontend` + `browser` | `T-031, T-040` | `web/src/` | **已完成并验收** | Browser E2E (WebGL/风格/控制) + **GO** |
+| T-042 | P3（后续） | 真实新房户型 1:1 校准、装修点位预演与案例视频参考视觉迭代 | — | `T-041` + 用户素材 | `web/src/home3d/` | **等待用户提供真实户型/参考素材** | — |
+| T-049 | Pre-M3 安全加固 | 修复 `MEMBER` 自批门锁/总闸越权、审批过期/并发防重/失败回滚、离线设备拒控、`verifySsl` 与数字强转、前端滑块同步及语音家居摘要 | `@backend` + `@frontend` + `@qa` + `@verifier` | `P0-P3` | `server/`、`ai-service/`、`web/src/`（禁改 `home3d/`） | **开发与全套测试/E2E 完成（待 Verifier 终签与提交）** | `mvn test` 51/51、`pytest` 67/67、`web build` PASS、Browser E2E PASS（0 console error） |
+| T-050 | P3 遗留（**暂缓**） | 3D 户型校准联动、PDF 叠加边界与 3D 文档对齐（**仅允许阶段 6 独立目录调研，严禁改现有 3D 业务代码**） | — | `T-041` | 禁止修改 `web/src/home3d/*` 与 `Home3DPage.tsx` | **`DEFERRED`（不影响 M3 独立放行）** | — |
+| T-034～T-048, T-051～T-056 | M3–M7（后续波次） | Web 语音（`T-014`）、Win 桌面端（`T-015`）、小狗框架（`T-051`）、M4 AI 与家居深化、M5 多端与中控屏、M6 Win 部署备份、M7 多家庭与插件 | Coordinator + 各角色 | Pre-M3 | 全栈（见 [MASTER-AUTODEV-EXECUTION-PLAN.md](./MASTER-AUTODEV-EXECUTION-PLAN.md)） | **已授权待按阶段连续推进** | — |
+
+### 2.1 M2.5 收口遗留与后续观察（已转入 `docs/product/FEATURE_TRACEABILITY.md`）
+- **`T-024` 观察项 1（已修复）**：`web/src/pages/ModelsPage.tsx` 场景路由“保存策略”按钮已补充 `disabled={!isAdmin || isSaving}`。
+- **`T-024` 观察项 2**：`docs/learning/` 尚缺 `T-024` 集成回归复盘文档，后续可按需补记。
 
 ---
 
@@ -47,9 +56,17 @@
 
 > 历史全量交接（`T-001`–`T-022`）见 [HANDOFF_ARCHIVE_T004_T022.md](./context/archive/HANDOFF_ARCHIVE_T004_T022.md)。本节仅保留最近 2 轮精简交接。
 
-### 2026-12-15｜T-023｜M2.5 Web 前端开发与端到端验收通过（`Verifier GO`，待提交审批）
-- **交付范围**：`T-023-1`～`T-023-6` 全部完成，`web/src/` 共 **4 个修改文件 + 7 个新增文件**（`App.tsx`、`api.ts`、`types.ts`、`styles.css`、`AuthGate.tsx`、`ConfirmDialog.tsx`、`CitationList.tsx`、`AgentDagPanel.tsx`、`ModelsPage.tsx`、`KnowledgePage.tsx`、`ChatWorkflowPage.tsx`），当前工作区待提交，`HEAD` 仍为 `09c6e6f`。
-- **验收证据**：`tsc --noEmit` 与 `npm run build` 退出码 `0`；真实三端 Browser E2E 覆盖 M1 回归、分层记忆 `USER_FACT` 写入、模型管理与测活、知识库上传与检索、`FAST` 引用展开、`COMPLEX_DAG` 与工单控制面、`PendingAction` 拒绝/批准及刷新防串味；独立 `@verifier` 给出 **GO**（`7 PASS / 0 FAIL / 0 待确认`），Human Supervisor 已批准验收；6 项后续回归事项已登记至 `2.1` 节。
+### 2026-12-15｜全项目连续性审计、定点修订与路线图重建（待审阅）
+- **交付范围**：新建并修订 `docs/product/` 下 5 份核心文档（[PROJECT_CONTINUITY_REGISTER.md](./product/PROJECT_CONTINUITY_REGISTER.md)、[PRODUCT_FEATURE_CATALOG.md](./product/PRODUCT_FEATURE_CATALOG.md)、[FEATURE_COMPLETION_MATRIX.md](./product/FEATURE_COMPLETION_MATRIX.md)、[PRODUCT_ROADMAP.md](./product/PRODUCT_ROADMAP.md)、[FEATURE_TRACEABILITY.md](./product/FEATURE_TRACEABILITY.md)），并同步更新 `CURRENT_STATE.md`、`CONTEXT_INDEX.md` 与本文件至 `4469a16` 基线。
+- **规划核心**：明晰 **45 项历史追踪项**（T 系列 30 项 + 非 T 系列 15 项；39 项已完成并验收）与 **52 项产品功能**统计口径；确认智能家居核心方向属 A 类（HA 方案待评估、硬件清单待深化、`T-029`～`T-032` 待批）；解耦 `T-015`/`T-016`；明确 `T-027`～`T-038` 成果继承关系与 `T-027`/`T-028` 暂缓保护；待 Human Supervisor 最终批准。
 
-### 2026-12-15｜T-025 & T-026｜路径 B 追认生效与状态收口（已提交 `09c6e6f`）
-- **验收与裁决**：独立 `@verifier` 实质核验 **11/11 PASS**，门禁 `V1.1` 原始 **NO-GO**；经 Human Supervisor 路径 B 追认 `7b2a73e` 生效（最终 `GO`），状态收口修改已获批并提交至 `09c6e6f`。
+### 2026-12-15｜T-024｜M2.5 全链路集成回归与收尾提交（已提交 `4469a16`）
+- **交付范围**：共提交 9 个文件（`ai-service/` 4 文件、`server/` 2 文件、`web/src/` 3 文件），完成敏感操作重复触发防护、DAG 步骤重试基数与 `max_retries` 预算修复、`PENDING`/`FAILED` 用量日志修正、`coordinator_summary` 真实模型与 `UNKNOWN` 成本归属修复，以及 ADMIN 路由与 DAG 重试真实 Browser E2E。
+- **验收证据**：`pytest` 62 passed、`mvn test` 40 passed、`tsc --noEmit` 与 `npm run build` 退出码 `0`、Browser E2E 全通、独立只读 `@verifier` 给出 **GO**。
+
+### 2026-12-17｜Pre-M3 收尾（`T-049` 安全加固与主控台账建立）
+- **交付范围**：
+  - 主控台账：`docs/MASTER-ROADMAP.md`、`docs/MASTER-REQUIREMENTS-COVERAGE.md`、`docs/MASTER-AUTODEV-EXECUTION-PLAN.md`、`docs/MASTER-RELEASE-AND-GIT-LOG.md`；
+  - `T-049` 后端：`WorkspaceController.java`、`WorkspaceService.java`（ADMIN/MEMBER 权限隔离、`expiresAt` 410、`REQUIRES_NEW` 并发原子抢占、执行失败落 `FAILED`）、`SmartHomeService.java`（离线 409 拒控、场景跳过离线、同设备待审批防重、HA 亮度安全解析）、`VirtualIoTAdapter.java`、`HomeAssistantAdapter.java`（`verifySsl` 与安全数字解析）、`ChatService.java` / `VoiceWebSocketHandler.java` / `ai-service/app/main.py`（语音 `smart_home_summary` 上下文）；
+  - `T-049` 前端：`DeviceControlPanel.tsx`（滑块同步与离线禁用）、`types.ts`、`SmartHomePage.tsx`（管理员审批限制）；严格零改动 `web/src/home3d/*` 与 `Home3DPage.tsx`。
+- **实测证据**：`mvn.cmd test -q` 51/51 PASS（含 `T049SmartHomeSecurityTests` 6 项）；`pytest -q` 67/67 PASS；`npm run build` PASS；Browser E2E (`http://127.0.0.1:5173`) 全通（0 console error）；`T-050` 保持 `DEFERRED` 并确认对 M3 无阻塞依赖。
