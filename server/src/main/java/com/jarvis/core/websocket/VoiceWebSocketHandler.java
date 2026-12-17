@@ -224,6 +224,7 @@ public class VoiceWebSocketHandler extends AbstractWebSocketHandler {
                     "tool_configs",
                     "layered_memories",
                     "project_tasks_summary",
+                    "smart_home_summary",
                     "allowed_kb_ids",
                     "kb_names"
             )) {

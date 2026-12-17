@@ -62,11 +62,17 @@ export interface MemoryItem {
 export interface PendingAction {
   id: number
   actionKey: string
+  familyId?: number
+  targetDeviceKey?: string | null
   conversationId: number
   actionType: string
   description: string
-  status: 'PENDING' | 'APPROVED' | 'REJECTED'
+  status: 'PENDING' | 'EXECUTING' | 'APPROVED' | 'REJECTED' | 'EXPIRED' | 'FAILED' | string
   createdAt: string
+  expiresAt?: string | null
+  resolvedAt?: string | null
+  approvedByUsername?: string | null
+  executionResult?: string | null
 }
 
 export interface AuditLog {
@@ -509,4 +515,211 @@ export interface LayeredMemoryView {
   active: boolean
   createdAt: string
   updatedAt: string
+}
+
+
+// ==========================================
+// M07 智能家居与 M08 3D 数字孪生契约
+// ==========================================
+
+export type SmartHomeDeviceType =
+  | 'LIGHT'
+  | 'AC'
+  | 'CURTAIN'
+  | 'FAN'
+  | 'TV'
+  | 'WASHER'
+  | 'PC_STATION'
+  | 'SWITCH'
+  | 'PLUG'
+  | 'SENSOR'
+  | 'CAMERA'
+  | 'POWER_METER'
+  | 'DOOR_LOCK'
+
+export interface SmartHomeRoomView {
+  id: number
+  code: string
+  name: string
+  roomType: string
+  floorLevel: number
+  areaSqm: number
+  sortOrder: number
+  layout: Record<string, unknown>
+}
+
+export interface SmartHomeDeviceView {
+  id: number
+  deviceKey: string
+  name: string
+  deviceType: SmartHomeDeviceType | string
+  roomCode: string
+  adapterType: 'VIRTUAL' | 'HOME_ASSISTANT' | string
+  isVirtual: boolean
+  haEntityId: string | null
+  online: boolean
+  powerWatts: number
+  sensitiveControl: boolean
+  enabled: boolean
+  state: Record<string, unknown>
+  capabilities: Record<string, unknown>
+  position3d: Record<string, unknown>
+  updatedAt: string
+}
+
+export interface DeviceControlResult {
+  executed: boolean
+  requiresApproval: boolean
+  pendingActionId: number | null
+  message: string
+  device: SmartHomeDeviceView
+}
+
+export interface SceneActionSpec {
+  deviceKey: string
+  command: Record<string, unknown>
+}
+
+export interface SmartHomeSceneView {
+  id: number
+  sceneKey: string
+  name: string
+  description: string
+  icon: string
+  actions: SceneActionSpec[]
+  enabled: boolean
+  systemPreset: boolean
+  updatedAt: string
+}
+
+export interface SceneActivationResult {
+  sceneKey: string
+  sceneName: string
+  totalActions: number
+  executedCount: number
+  pendingApprovalCount: number
+  notices: string[]
+  updatedDevices: SmartHomeDeviceView[]
+}
+
+export interface RoomEnergyBreakdown {
+  roomCode: string
+  roomName: string
+  powerWatts: number
+  activeDevices: number
+}
+
+export interface DeviceEnergyBreakdown {
+  deviceKey: string
+  name: string
+  roomCode: string
+  deviceType: string
+  powerWatts: number
+  isVirtual: boolean
+}
+
+export interface EnergyAnomalyAlert {
+  deviceKey: string
+  deviceName: string
+  powerWatts: number
+  level: string
+  reason: string
+}
+
+export interface SmartHomeStateLogView {
+  id: number
+  deviceKey: string
+  username: string | null
+  source: string
+  command: string
+  powerWatts: number
+  createdAt: string
+}
+
+export interface EnergyOverviewView {
+  totalPowerWatts: number
+  estimatedDailyKwh: number
+  estimatedMonthlyCostRmb: number
+  onlineDeviceCount: number
+  virtualDeviceCount: number
+  haDeviceCount: number
+  byRoom: RoomEnergyBreakdown[]
+  topDevices: DeviceEnergyBreakdown[]
+  anomalies: EnergyAnomalyAlert[]
+  recentLogs: SmartHomeStateLogView[]
+}
+
+export interface CameraDeviceView {
+  deviceKey: string
+  name: string
+  roomCode: string
+  online: boolean
+  isVirtual: boolean
+  streamStatus: string
+  privacyEnabled: boolean
+  integrationHint: string
+  rtspNote: string
+}
+
+export interface HaConfigView {
+  baseUrl: string
+  hasToken: boolean
+  tokenMask: string | null
+  enabled: boolean
+  verifySsl: boolean
+  syncIntervalSec: number
+  lastSyncStatus: string
+  lastSyncMessage: string | null
+  lastSyncedAt: string | null
+  updatedAt: string | null
+}
+
+export interface HaConfigUpdateRequest {
+  baseUrl?: string
+  accessToken?: string
+  clearToken?: boolean
+  enabled?: boolean
+  verifySsl?: boolean
+  syncIntervalSec?: number
+}
+
+export interface HaProbeResult {
+  ok: boolean
+  status: string
+  message: string
+  syncedCount: number
+}
+
+export interface HomeFloorPlanView {
+  id: number
+  planKey: string
+  name: string
+  description: string
+  sourceType: 'SAMPLE_TEMPLATE' | 'UPLOADED_IMAGE' | 'CUSTOM_JSON' | string
+  imageRef: string | null
+  isSample: boolean
+  isActive: boolean
+  versionNo: number
+  widthMeters: number
+  depthMeters: number
+  stylePreset: string
+  layout: Record<string, unknown>
+  createdAt: string
+  updatedAt: string
+}
+
+export interface FloorPlanUploadResult {
+  filename: string
+  imageUrl: string
+  sizeBytes: number
+  note: string
+}
+
+export interface SmartHomeOverviewView {
+  rooms: SmartHomeRoomView[]
+  devices: SmartHomeDeviceView[]
+  scenes: SmartHomeSceneView[]
+  energy: EnergyOverviewView
+  activeFloorPlan: HomeFloorPlanView | null
+  haConfig: HaConfigView
 }

@@ -35,7 +35,11 @@ public class ToolConfigService {
             new SeedTool("save_memory", "保存长期记忆", "保存一条用户个人偏好、常驻城市或家庭长期记忆。", "SIDE_EFFECT", 15),
             new SeedTool(SENSITIVE_TOOL_NAME, "敏感操作审批请求", "当要求执行开锁、断电、关闭系统或清库等敏感操作时生成人工审批卡。", "SENSITIVE", 20),
             new SeedTool("search_knowledge", "知识库混合检索", "在当前用户授权的知识库范围内执行混合检索并返回引用片段。", "READ_ONLY", 25),
-            new SeedTool("list_project_tasks", "Agent 任务进度查询", "只读查看当前用户的 Agent 多步任务与步骤执行进度。", "READ_ONLY", 15)
+            new SeedTool("list_project_tasks", "Agent 任务进度查询", "只读查看当前用户的 Agent 多步任务与步骤执行进度。", "READ_ONLY", 15),
+            new SeedTool("list_smart_home_devices", "查看智能家居设备", "只读查看全屋或指定房间的智能家居设备列表、状态及虚拟/HA标识。", "READ_ONLY", 10),
+            new SeedTool("control_smart_home_device", "控制智能家居设备", "控制灯光、空调、窗帘、风扇、电视、电竞主机等设备；门锁/总闸等敏感设备将触发人工审批。", "SIDE_EFFECT", 15),
+            new SeedTool("activate_smart_home_scene", "切换智能家居场景", "一键执行回家、离家、睡眠、起床、电竞房、观影等智能家居场景。", "SIDE_EFFECT", 15),
+            new SeedTool("get_smart_home_energy", "查看家庭能源监测", "查看全屋实时用电功率、分设备功耗、异常耗电提醒与电费估算。", "READ_ONLY", 10)
     );
 
     private final AgentToolConfigRepository toolConfigRepository;

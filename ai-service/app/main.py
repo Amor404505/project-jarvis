@@ -353,6 +353,8 @@ def _build_voice_chat_request(turn_params: dict[str, Any], transcript: str) -> C
     project_tasks_summary = [
         dict(t) for t in (turn_params.get("project_tasks_summary") or []) if isinstance(t, dict)
     ]
+    raw_smart_home = turn_params.get("smart_home_summary")
+    smart_home_summary = dict(raw_smart_home) if isinstance(raw_smart_home, dict) else {}
     raw_exec_mode = turn_params.get("execution_mode")
     execution_mode = (
         str(raw_exec_mode).strip() or None if raw_exec_mode is not None else None
@@ -380,6 +382,7 @@ def _build_voice_chat_request(turn_params: dict[str, Any], transcript: str) -> C
         kb_names=kb_names,
         tool_configs=tool_configs,
         project_tasks_summary=project_tasks_summary,
+        smart_home_summary=smart_home_summary,
         execution_mode=execution_mode,
         entry_channel=entry_channel,
     )
@@ -806,6 +809,7 @@ async def voice_ws(websocket: WebSocket) -> None:
                         "kb_names": payload.get("kb_names"),
                         "tool_configs": payload.get("tool_configs"),
                         "project_tasks_summary": payload.get("project_tasks_summary"),
+                        "smart_home_summary": payload.get("smart_home_summary"),
                         "execution_mode": payload.get("execution_mode"),
                         "entry_channel": payload.get("entry_channel") or "VOICE_WS",
                     }

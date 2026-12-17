@@ -53,7 +53,7 @@ public class AuthService {
         user = userRepository.save(user);
 
         auditService.record(user.getId(), user.getUsername(), "USER_REGISTER", "LOW", "注册账号，角色=" + user.getRole());
-        String token = jwtService.generateToken(new UserPrincipal(user.getId(), user.getUsername(), user.getRole()));
+        String token = jwtService.generateToken(new UserPrincipal(user.getId(), user.getUsername(), user.getRole(), user.getFamilyId()));
         return new AuthResponse(token, toUserInfo(user));
     }
 
@@ -64,7 +64,7 @@ public class AuthService {
             throw new ResponseStatusException(HttpStatus.UNAUTHORIZED, "用户名或密码错误");
         }
         auditService.record(user.getId(), user.getUsername(), "USER_LOGIN", "LOW", "登录 Web 控制台");
-        String token = jwtService.generateToken(new UserPrincipal(user.getId(), user.getUsername(), user.getRole()));
+        String token = jwtService.generateToken(new UserPrincipal(user.getId(), user.getUsername(), user.getRole(), user.getFamilyId()));
         return new AuthResponse(token, toUserInfo(user));
     }
 

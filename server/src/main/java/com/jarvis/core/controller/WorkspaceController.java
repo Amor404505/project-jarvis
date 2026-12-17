@@ -80,7 +80,7 @@ public class WorkspaceController {
 
     @GetMapping({"/actions/pending", "/workspace/pending-actions"})
     public List<PendingAction> listPendingActions(@AuthenticationPrincipal UserPrincipal user) {
-        return workspaceService.listPendingActions(user.userId());
+        return workspaceService.listPendingActions(user);
     }
 
     @PostMapping({"/actions/{id}/resolve", "/workspace/pending-actions/{id}/resolve"})

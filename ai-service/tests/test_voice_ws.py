@@ -420,3 +420,106 @@ def test_voice_ws_duplicate_invalid_and_limit_errors(
         kind, pong = _receive_event(ws)
         assert kind == "json"
         assert pong == {"type": "pong"}
+
+
+def test_voice_ws_forwards_smart_home_summary_to_tools(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from app.providers.mock_provider import MockProvider
+
+    original_complete = MockProvider.complete
+
+    async def fake_complete(
+        self: MockProvider,
+        messages: list[dict[str, Any]],
+        tools: list[dict[str, Any]] | None = None,
+        model: str | None = None,
+        temperature: float | None = None,
+        max_tokens: int | None = None,
+    ) -> Any:
+        if messages and messages[-1].get("role") == "user":
+            return self._result_with_usage(
+                messages,
+                content="",
+                tool_calls=[
+                    {
+                        "id": "mock_call_sh",
+                        "type": "function",
+                        "function": {
+                            "name": "control_smart_home_device",
+                            "arguments": json.dumps(
+                                {
+                                    "device_key": "living_main_light",
+                                    "command": {"power": True, "brightness": 75},
+                                },
+                                ensure_ascii=False,
+                            ),
+                        },
+                    }
+                ],
+            )
+        return await original_complete(self, messages, tools, model, temperature, max_tokens)
+
+    monkeypatch.setattr(MockProvider, "complete", fake_complete)
+
+    client = TestClient(app)
+    with client.websocket_connect("/v1/voice/ws", headers=_ws_headers()) as ws:
+        turn_id = "turn-smarthome-001"
+        ws.send_json(
+            {
+                "type": "start_turn",
+                "turnId": turn_id,
+                "mode": "ptt",
+                "provider": "mock",
+                "user_id": 1,
+                "username": "admin",
+                "user_role": "ADMIN",
+                "smart_home_summary": {
+                    "rooms": [{"code": "living_room", "name": "客厅"}],
+                    "devices": [
+                        {
+                            "device_key": "living_main_light",
+                            "name": "客厅主灯",
+                            "device_type": "LIGHT",
+                            "room_code": "living_room",
+                            "online": True,
+                            "power_watts": 0.4,
+                            "sensitive_control": False,
+                            "state": {"power": False},
+                        }
+                    ],
+                    "scenes": [
+                        {"scene_key": "esports_mode", "name": "电竞房模式", "enabled": True}
+                    ],
+                    "total_power_watts": 120.5,
+                },
+            }
+        )
+        ws.send_bytes("JARVIS_MOCK_TEXT:开启客厅主灯".encode("utf-8"))
+        ws.send_json({"type": "end_utterance", "turnId": turn_id})
+
+        events: list[str] = []
+        done_payload: dict[str, Any] | None = None
+        tool_events: list[dict[str, Any]] = []
+        while True:
+            kind, payload = _receive_event(ws)
+            if kind == "bytes":
+                continue
+            msg_type = payload["type"]
+            events.append(msg_type)
+            if msg_type == "tool":
+                tool_events.append(payload)
+            if msg_type == "done":
+                done_payload = payload
+                break
+            if msg_type == "error":
+                pytest.fail(f"Unexpected error in smart_home voice turn: {payload}")
+
+        assert "tool" in events
+        assert any(
+            (te.get("data") or {}).get("tool_name") == "control_smart_home_device"
+            for te in tool_events
+        )
+        assert done_payload is not None
+        side_effects = done_payload["data"].get("side_effects") or []
+        assert any(se.get("action_type") == "CONTROL_SMART_HOME" for se in side_effects)

@@ -41,7 +41,12 @@ class ToolCallRecord(BaseModel):
 class SideEffectAction(BaseModel):
     """Structured persistence action returned to the Spring Boot backend."""
 
-    action_type: Literal["CREATE_TODO", "SAVE_MEMORY"]
+    action_type: Literal[
+        "CREATE_TODO",
+        "SAVE_MEMORY",
+        "CONTROL_SMART_HOME",
+        "ACTIVATE_SMART_HOME_SCENE",
+    ]
     payload: dict[str, Any] = Field(default_factory=dict)
 
 
@@ -186,6 +191,7 @@ class ChatRequest(BaseModel):
     kb_names: dict[str | int, str] = Field(default_factory=dict)
     tool_configs: list[dict[str, Any]] = Field(default_factory=list)
     project_tasks_summary: list[dict[str, Any]] = Field(default_factory=list)
+    smart_home_summary: dict[str, Any] = Field(default_factory=dict)
     execution_mode: Optional[str] = None
     entry_channel: str = "WEB_CHAT"
 

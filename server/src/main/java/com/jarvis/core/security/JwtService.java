@@ -32,6 +32,7 @@ public class JwtService {
                 .subject(String.valueOf(principal.userId()))
                 .claim("username", principal.username())
                 .claim("role", principal.role())
+                .claim("familyId", principal.effectiveFamilyId())
                 .issuedAt(now)
                 .expiration(exp)
                 .signWith(key)
@@ -47,6 +48,8 @@ public class JwtService {
         Long userId = Long.parseLong(claims.getSubject());
         String username = claims.get("username", String.class);
         String role = claims.get("role", String.class);
-        return new UserPrincipal(userId, username, role != null ? role : "MEMBER");
+        Number familyNum = claims.get("familyId", Number.class);
+        long familyId = familyNum != null && familyNum.longValue() > 0 ? familyNum.longValue() : 1L;
+        return new UserPrincipal(userId, username, role != null ? role : "MEMBER", familyId);
     }
 }

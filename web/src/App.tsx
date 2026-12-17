@@ -1,10 +1,12 @@
 import { useEffect, useRef, useState } from 'react'
-import { Bot, BookOpen, Cpu, LogOut, MessageSquare } from 'lucide-react'
+import { Bot, BookOpen, Box, Cpu, Home, LogOut, MessageSquare } from 'lucide-react'
 import { api, getToken, setToken } from './api'
 import { AuthGate } from './components/AuthGate'
 import { ChatWorkflowPage, type TurnExtraData } from './pages/ChatWorkflowPage'
+import { Home3DPage } from './pages/Home3DPage'
 import { KnowledgePage } from './pages/KnowledgePage'
 import { ModelsPage } from './pages/ModelsPage'
+import { SmartHomePage } from './pages/SmartHomePage'
 import type {
   AgentTaskView,
   AuditLog,
@@ -19,10 +21,12 @@ import type {
   UserInfo,
 } from './types'
 
-type ActiveView = 'chat' | 'models' | 'knowledge'
+type ActiveView = 'chat' | 'smart-home' | 'home-3d' | 'models' | 'knowledge'
 
 function parseViewFromHash(): ActiveView {
   const hash = window.location.hash.replace(/^#\/?/, '')
+  if (hash === 'smart-home') return 'smart-home'
+  if (hash === 'home-3d') return 'home-3d'
   if (hash === 'models') return 'models'
   if (hash === 'knowledge') return 'knowledge'
   return 'chat'
@@ -163,6 +167,22 @@ export default function App() {
             </button>
             <button
               type="button"
+              className={`nav-tab ${activeView === 'smart-home' ? 'active' : ''}`}
+              onClick={() => navigateTo('smart-home')}
+            >
+              <Home size={15} />
+              <span>智能家居</span>
+            </button>
+            <button
+              type="button"
+              className={`nav-tab ${activeView === 'home-3d' ? 'active' : ''}`}
+              onClick={() => navigateTo('home-3d')}
+            >
+              <Box size={15} />
+              <span>3D 数字孪生</span>
+            </button>
+            <button
+              type="button"
               className={`nav-tab ${activeView === 'models' ? 'active' : ''}`}
               onClick={() => navigateTo('models')}
             >
@@ -231,6 +251,25 @@ export default function App() {
             onTodosChange={setTodos}
             onMemoriesChange={setMemories}
             onLayeredMemoriesChange={setLayeredMemories}
+          />
+        )}
+        {activeView === 'smart-home' && (
+          <SmartHomePage
+            userRole={user.role}
+            pendingActions={pendingActions}
+            onPendingActionsChanged={async () => {
+              setPendingActions(await api.pendingActions())
+            }}
+            onOpen3D={() => navigateTo('home-3d')}
+          />
+        )}
+        {activeView === 'home-3d' && (
+          <Home3DPage
+            userRole={user.role}
+            pendingActions={pendingActions}
+            onPendingActionsChanged={async () => {
+              setPendingActions(await api.pendingActions())
+            }}
           />
         )}
         {activeView === 'models' && (

@@ -26,6 +26,7 @@ import com.jarvis.core.repository.PendingActionRepository;
 import com.jarvis.core.repository.TodoItemRepository;
 import com.jarvis.core.security.UserPrincipal;
 import com.jarvis.core.service.ModelRoutingService.ResolvedRoute;
+import com.jarvis.core.smarthome.service.SmartHomeService;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -66,6 +67,12 @@ public class ChatService {
     private final KnowledgeBaseRepository knowledgeBaseRepository;
     private final AgentTaskRepository agentTaskRepository;
     private final LayeredMemoryService layeredMemoryService;
+    private SmartHomeService smartHomeService;
+
+    @Autowired(required = false)
+    public void setSmartHomeService(SmartHomeService smartHomeService) {
+        this.smartHomeService = smartHomeService;
+    }
 
     public ChatService(
             ConversationRepository conversationRepository,
@@ -474,6 +481,9 @@ public class ChatService {
         }
         payload.put("entry_channel", "WEB_CHAT");
         payload.put("project_tasks_summary", buildProjectTasksSummary(user.userId()));
+        if (smartHomeService != null) {
+            payload.put("smart_home_summary", smartHomeService.buildAiSummary());
+        }
         payload.put(
                 "layered_memories",
                 layeredMemoryService != null
@@ -506,7 +516,7 @@ public class ChatService {
 
         if (aiResp.side_effects() != null) {
             for (AiSideEffect effect : aiResp.side_effects()) {
-                applySideEffect(user, effect);
+                applySideEffect(user, conv.getId(), effect);
             }
         }
 
@@ -516,11 +526,19 @@ public class ChatService {
                 PendingAction action = new PendingAction();
                 action.setActionKey(pc.action_id());
                 action.setUserId(user.userId());
+                action.setFamilyId(user.effectiveFamilyId());
+                if (pc.arguments() != null) {
+                    Object dk = pc.arguments().getOrDefault("deviceKey", pc.arguments().get("device_key"));
+                    if (dk != null && !String.valueOf(dk).isBlank()) {
+                        action.setTargetDeviceKey(String.valueOf(dk).trim());
+                    }
+                }
                 action.setConversationId(conv.getId());
                 action.setActionType(pc.action_type());
                 action.setDescription(pc.description());
                 action.setArgumentsJson(objectMapper.writeValueAsString(pc.arguments() != null ? pc.arguments() : Map.of()));
                 action.setStatus("PENDING");
+                action.setExpiresAt(Instant.now().plusSeconds(900L));
                 action = pendingActionRepository.save(action);
 
                 auditService.record(
@@ -572,7 +590,8 @@ public class ChatService {
         return savedPending;
     }
 
-    private void applySideEffect(UserPrincipal user, AiSideEffect effect) {
+    @SuppressWarnings("unchecked")
+    private void applySideEffect(UserPrincipal user, Long conversationId, AiSideEffect effect) {
         Map<String, Object> payload = effect.payload() != null ? effect.payload() : Map.of();
         if ("CREATE_TODO".equals(effect.action_type())) {
             TodoItem todo = new TodoItem();
@@ -588,6 +607,20 @@ public class ChatService {
                 memory.setCategory(String.valueOf(payload.getOrDefault("category", "preference")));
                 memory.setContent(content);
                 memoryRepository.save(memory);
+            }
+        } else if ("CONTROL_SMART_HOME".equals(effect.action_type()) && smartHomeService != null) {
+            String deviceKey = String.valueOf(payload.getOrDefault("device_key", "")).trim();
+            Object cmdObj = payload.get("command");
+            Map<String, Object> command = cmdObj instanceof Map<?, ?> map
+                    ? (Map<String, Object>) map
+                    : Map.of();
+            if (!deviceKey.isEmpty()) {
+                smartHomeService.controlDevice(user, deviceKey, command, "AGENT_TOOL", conversationId);
+            }
+        } else if ("ACTIVATE_SMART_HOME_SCENE".equals(effect.action_type()) && smartHomeService != null) {
+            String sceneKey = String.valueOf(payload.getOrDefault("scene_key", "")).trim();
+            if (!sceneKey.isEmpty()) {
+                smartHomeService.activateScene(user, sceneKey, "AGENT_TOOL");
             }
         }
     }
@@ -672,6 +705,9 @@ public class ChatService {
 
         if (toolConfigService != null) {
             routeParams.put("tool_configs", toolConfigService.buildRuntimeToolConfigs());
+        }
+        if (smartHomeService != null) {
+            routeParams.put("smart_home_summary", smartHomeService.buildAiSummary());
         }
         routeParams.put(
                 "layered_memories",

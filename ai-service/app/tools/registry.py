@@ -226,6 +226,68 @@ TOOL_DEFINITIONS: dict[str, dict[str, Any]] = {
         "default_timeout_seconds": 5,
         "parameters": {"type": "object", "properties": {}},
     },
+    "list_smart_home_devices": {
+        "tool_name": "list_smart_home_devices",
+        "display_name": "查看智能家居设备",
+        "description": "只读查看全屋或指定房间的智能家居设备、实时状态与虚拟/HA来源。",
+        "risk_level": "READ_ONLY",
+        "default_timeout_seconds": 10,
+        "parameters": {
+            "type": "object",
+            "properties": {
+                "room_code": {
+                    "type": "string",
+                    "description": "可选房间代码（如 living_room、esports_study、master_bedroom）",
+                }
+            },
+        },
+    },
+    "control_smart_home_device": {
+        "tool_name": "control_smart_home_device",
+        "display_name": "控制智能家居设备",
+        "description": "控制灯光、空调、窗帘、风扇、电视、电竞主机等智能家居设备；门锁、总闸等敏感设备将自动触发人工审批。",
+        "risk_level": "SIDE_EFFECT",
+        "default_timeout_seconds": 15,
+        "parameters": {
+            "type": "object",
+            "properties": {
+                "device_key": {
+                    "type": "string",
+                    "description": "设备唯一标识，如 living_main_light、living_ac、study_esports_pc",
+                },
+                "command": {
+                    "type": "object",
+                    "description": "控制参数字典，例如 {\"power\": true, \"brightness\": 60} 或 {\"targetTemp\": 24}",
+                },
+            },
+            "required": ["device_key", "command"],
+        },
+    },
+    "activate_smart_home_scene": {
+        "tool_name": "activate_smart_home_scene",
+        "display_name": "切换智能家居场景",
+        "description": "一键执行回家模式、离家模式、睡眠模式、起床模式、电竞房模式、观影模式或全屋关闭。",
+        "risk_level": "SIDE_EFFECT",
+        "default_timeout_seconds": 15,
+        "parameters": {
+            "type": "object",
+            "properties": {
+                "scene_key": {
+                    "type": "string",
+                    "description": "场景标识，如 home_arrive、away_mode、sleep_mode、esports_mode、cinema_mode、all_off",
+                }
+            },
+            "required": ["scene_key"],
+        },
+    },
+    "get_smart_home_energy": {
+        "tool_name": "get_smart_home_energy",
+        "display_name": "查看家庭能源监测",
+        "description": "查看全屋实时用电功率、分设备功耗与异常高耗电提醒。",
+        "risk_level": "READ_ONLY",
+        "default_timeout_seconds": 10,
+        "parameters": {"type": "object", "properties": {}},
+    },
 }
 
 
@@ -755,6 +817,143 @@ async def _dispatch_tool_impl(
             arguments={},
             status="EXECUTED",
             result_summary=summary,
+        )
+        return output, record, None, None
+
+    if tool_name == "list_smart_home_devices":
+        room_filter = str(arguments.get("room_code", "") or "").strip()
+        summary_data = req.smart_home_summary if req else {}
+        devices = summary_data.get("devices") or []
+        if room_filter:
+            devices = [d for d in devices if str(d.get("room_code", "")).strip() == room_filter]
+        if not devices:
+            output = "当前未查询到符合条件的智能家居设备。"
+            summary = "智能家居设备列表为空"
+        else:
+            lines = []
+            for d in devices:
+                tag = "虚拟IoT" if d.get("is_virtual", True) else "HA实体"
+                sens = " [敏感设备需审批]" if d.get("sensitive_control") else ""
+                lines.append(
+                    f"- {d.get('name')} (`{d.get('device_key')}`, {d.get('room_code')}, {tag}{sens})："
+                    f"功率 {d.get('power_watts', 0)}W，状态 {d.get('state')}"
+                )
+            output = "当前智能家居设备状态：\n" + "\n".join(lines)
+            summary = f"已读取 {len(devices)} 台智能家居设备"
+        record = ToolCallRecord(
+            tool_name=tool_name,
+            risk_level="LOW",
+            arguments={"room_code": room_filter} if room_filter else {},
+            status="EXECUTED",
+            result_summary=summary,
+        )
+        return output, record, None, None
+
+    if tool_name == "control_smart_home_device":
+        device_key = str(arguments.get("device_key", "") or "").strip()
+        command = arguments.get("command") if isinstance(arguments.get("command"), dict) else {}
+        if not device_key:
+            record = ToolCallRecord(
+                tool_name=tool_name,
+                risk_level="LOW",
+                arguments=arguments,
+                status="REJECTED",
+                result_summary="缺少 device_key 参数",
+            )
+            return "请指定要控制的智能家居设备 device_key。", record, None, None
+
+        devices = (req.smart_home_summary or {}).get("devices", []) if req else []
+        matched = next((d for d in devices if str(d.get("device_key", "")).strip() == device_key), None)
+        is_sensitive = bool(matched and matched.get("sensitive_control")) or (
+            "lock" in device_key.lower() or "breaker" in device_key.lower()
+        )
+        if is_sensitive:
+            device_name = matched.get("name", device_key) if matched else device_key
+            desc = f"控制敏感智能家居设备「{device_name}」({device_key})：{command}"
+            pending = PendingConfirmation(
+                action_id=f"sh_{uuid.uuid4().hex[:12]}",
+                action_type="SMART_HOME_SENSITIVE_CONTROL",
+                description=desc,
+                arguments={"deviceKey": device_key, "command": command},
+            )
+            record = ToolCallRecord(
+                tool_name=tool_name,
+                risk_level="SENSITIVE",
+                arguments={"device_key": device_key, "command": command},
+                status="REQUIRES_CONFIRMATION",
+                result_summary=f"敏感家居设备 [{device_key}] 控制已拦截，等待用户审批",
+            )
+            return (
+                f"设备「{device_name}」属于高危敏感设备，已生成人工审批单，需用户确认后方可生效。",
+                record,
+                None,
+                pending,
+            )
+
+        effect = SideEffectAction(
+            action_type="CONTROL_SMART_HOME",
+            payload={"device_key": device_key, "command": command},
+        )
+        record = ToolCallRecord(
+            tool_name=tool_name,
+            risk_level="LOW",
+            arguments={"device_key": device_key, "command": command},
+            status="EXECUTED",
+            result_summary=f"已下发控制 {device_key} -> {command}",
+        )
+        return f"已请求控制设备 {device_key}（参数：{command}）。", record, effect, None
+
+    if tool_name == "activate_smart_home_scene":
+        scene_key = str(arguments.get("scene_key", "") or "").strip()
+        if not scene_key:
+            record = ToolCallRecord(
+                tool_name=tool_name,
+                risk_level="LOW",
+                arguments=arguments,
+                status="REJECTED",
+                result_summary="缺少 scene_key 参数",
+            )
+            return "请指定要切换的场景 scene_key。", record, None, None
+        effect = SideEffectAction(
+            action_type="ACTIVATE_SMART_HOME_SCENE",
+            payload={"scene_key": scene_key},
+        )
+        record = ToolCallRecord(
+            tool_name=tool_name,
+            risk_level="LOW",
+            arguments={"scene_key": scene_key},
+            status="EXECUTED",
+            result_summary=f"已请求切换家居场景：{scene_key}",
+        )
+        return f"已触发智能家居场景「{scene_key}」。", record, effect, None
+
+    if tool_name == "get_smart_home_energy":
+        summary_data = req.smart_home_summary if req else {}
+        total_w = summary_data.get("total_power_watts", 0)
+        daily_kwh = summary_data.get("estimated_daily_kwh", 0)
+        anomalies = summary_data.get("anomalies") or []
+        devices = summary_data.get("devices") or []
+        top = sorted(
+            [d for d in devices if d.get("device_type") != "POWER_METER"],
+            key=lambda x: float(x.get("power_watts", 0) or 0),
+            reverse=True,
+        )[:5]
+        lines = [
+            f"全屋实时总功率：{total_w} W（预计日用电 {daily_kwh} kWh）",
+            "高功率设备排行：",
+            *[f"- {d.get('name')}：{d.get('power_watts', 0)} W" for d in top],
+        ]
+        if anomalies:
+            lines.append("异常耗电告警：")
+            for a in anomalies:
+                lines.append(f"- [{a.get('level')}] {a.get('deviceName')}: {a.get('reason')}")
+        output = "\n".join(lines)
+        record = ToolCallRecord(
+            tool_name=tool_name,
+            risk_level="LOW",
+            arguments={},
+            status="EXECUTED",
+            result_summary=f"当前全屋总功率 {total_w}W",
         )
         return output, record, None, None
 

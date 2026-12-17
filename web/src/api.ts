@@ -6,11 +6,19 @@ import type {
   AgentToolUpdateRequest,
   AuditLog,
   AuthResponse,
+  CameraDeviceView,
   ChatAgentTaskSummary,
   ChatMessage,
   ChatSendRequest,
   ChatSendResponse,
   Conversation,
+  DeviceControlResult,
+  EnergyOverviewView,
+  FloorPlanUploadResult,
+  HaConfigUpdateRequest,
+  HaConfigView,
+  HaProbeResult,
+  HomeFloorPlanView,
   KnowledgeBaseCreateRequest,
   KnowledgeBaseView,
   KnowledgeCitationView,
@@ -32,6 +40,12 @@ import type {
   PendingAction,
   PendingActionSummary,
   ProviderInfo,
+  SceneActionSpec,
+  SceneActivationResult,
+  SmartHomeDeviceView,
+  SmartHomeOverviewView,
+  SmartHomeRoomView,
+  SmartHomeSceneView,
   StreamAgentTaskEvent,
   TodoItem,
   ToolCallRecord,
@@ -245,6 +259,139 @@ export const api = {
     request<{ status: string }>(`/memories/layered/${id}`, {
       method: 'DELETE',
     }),
+
+  // M07 智能家居与 M08 3D 户型管理
+  smartHomeOverview: () => request<SmartHomeOverviewView>('/smart-home/overview'),
+  smartHomeRooms: () => request<SmartHomeRoomView[]>('/smart-home/rooms'),
+  smartHomeDevices: (roomCode?: string) =>
+    request<SmartHomeDeviceView[]>(
+      roomCode ? `/smart-home/devices?roomCode=${encodeURIComponent(roomCode)}` : '/smart-home/devices',
+    ),
+  controlSmartHomeDevice: (
+    deviceKey: string,
+    command: Record<string, unknown>,
+    source: string = 'WEB_UI',
+  ) =>
+    request<DeviceControlResult>(`/smart-home/devices/${encodeURIComponent(deviceKey)}/control`, {
+      method: 'POST',
+      body: JSON.stringify({ command, source }),
+    }),
+  createSmartHomeDevice: (body: Record<string, unknown>) =>
+    request<SmartHomeDeviceView>('/smart-home/devices', {
+      method: 'POST',
+      body: JSON.stringify(body),
+    }),
+  updateSmartHomeDevice: (deviceKey: string, body: Record<string, unknown>) =>
+    request<SmartHomeDeviceView>(`/smart-home/devices/${encodeURIComponent(deviceKey)}`, {
+      method: 'PUT',
+      body: JSON.stringify(body),
+    }),
+  smartHomeScenes: () => request<SmartHomeSceneView[]>('/smart-home/scenes'),
+  saveSmartHomeScene: (body: {
+    sceneKey: string
+    name: string
+    description?: string
+    icon?: string
+    actions: SceneActionSpec[]
+    enabled?: boolean
+  }) =>
+    request<SmartHomeSceneView>('/smart-home/scenes', {
+      method: 'POST',
+      body: JSON.stringify(body),
+    }),
+  deleteSmartHomeScene: (sceneKey: string) =>
+    request<{ status: string }>(`/smart-home/scenes/${encodeURIComponent(sceneKey)}`, {
+      method: 'DELETE',
+    }),
+  activateSmartHomeScene: (sceneKey: string, source = 'WEB_UI') =>
+    request<SceneActivationResult>(
+      `/smart-home/scenes/${encodeURIComponent(sceneKey)}/activate?source=${encodeURIComponent(source)}`,
+      { method: 'POST' },
+    ),
+  smartHomeEnergy: () => request<EnergyOverviewView>('/smart-home/energy'),
+  smartHomeCameras: () => request<CameraDeviceView[]>('/smart-home/cameras'),
+  smartHomeHaConfig: () => request<HaConfigView>('/smart-home/ha-config'),
+  updateSmartHomeHaConfig: (body: HaConfigUpdateRequest) =>
+    request<HaConfigView>('/smart-home/ha-config', {
+      method: 'PUT',
+      body: JSON.stringify(body),
+    }),
+  testSmartHomeHa: () => request<HaProbeResult>('/smart-home/ha-config/test', { method: 'POST' }),
+  syncSmartHomeHa: () => request<HaProbeResult>('/smart-home/ha-config/sync', { method: 'POST' }),
+  floorPlans: () => request<HomeFloorPlanView[]>('/smart-home/floor-plans'),
+  saveFloorPlan: (body: Record<string, unknown>) =>
+    request<HomeFloorPlanView>('/smart-home/floor-plans', {
+      method: 'POST',
+      body: JSON.stringify(body),
+    }),
+  activateFloorPlan: (id: number) =>
+    request<HomeFloorPlanView>(`/smart-home/floor-plans/${id}/activate`, { method: 'POST' }),
+  uploadFloorPlanImage: (file: File) => {
+    const formData = new FormData()
+    formData.append('file', file)
+    return request<FloorPlanUploadResult>('/smart-home/floor-plans/upload-image', {
+      method: 'POST',
+      body: formData,
+    })
+  },
+}
+
+export function subscribeSmartHomeEvents(
+  onEvent: (eventName: string, payload: unknown) => void,
+  onStatusChange?: (connected: boolean) => void,
+): () => void {
+  const controller = new AbortController()
+  const token = getToken()
+  let active = true
+
+  async function connect() {
+    try {
+      const resp = await fetch('/api/smart-home/events', {
+        headers: token ? { Authorization: `Bearer ${token}` } : {},
+        signal: controller.signal,
+      })
+      if (!resp.ok || !resp.body) {
+        onStatusChange?.(false)
+        return
+      }
+      onStatusChange?.(true)
+      const reader = resp.body.getReader()
+      const decoder = new TextDecoder('utf-8')
+      let buffer = ''
+
+      while (active) {
+        const { done, value } = await reader.read()
+        if (done) break
+        buffer += decoder.decode(value, { stream: true })
+        const blocks = buffer.split(/\r?\n\r?\n/)
+        buffer = blocks.pop() || ''
+        for (const block of blocks) {
+          if (!block.trim()) continue
+          let evtName = 'message'
+          const dataLines: string[] = []
+          for (const line of block.split(/\r?\n/)) {
+            if (line.startsWith('event:')) evtName = line.slice(6).trim()
+            else if (line.startsWith('data:')) dataLines.push(line.slice(5).trim())
+          }
+          if (dataLines.length > 0) {
+            try {
+              onEvent(evtName, JSON.parse(dataLines.join('\n')))
+            } catch {
+              onEvent(evtName, dataLines.join('\n'))
+            }
+          }
+        }
+      }
+    } catch {
+      if (active) onStatusChange?.(false)
+    }
+  }
+
+  void connect()
+  return () => {
+    active = false
+    controller.abort()
+  }
 }
 
 export interface StreamDonePayload {

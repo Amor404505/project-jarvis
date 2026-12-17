@@ -131,13 +131,13 @@ class AgentCoreTests {
         AuthUser admin = registerUser("tool_admin", "ADMIN");
         AuthUser member = registerUser("tool_member", "MEMBER");
 
-        // 1. 普通成员与管理员均可查询 11 个内置种子工具
+        // 1. 普通成员与管理员均可查询内置种子工具（原11个 + M07智能家居4个 = 15个）
         String listJson = mockMvc.perform(get("/api/tools")
                         .header("Authorization", "Bearer " + member.token()))
                 .andExpect(status().isOk())
                 .andReturn().getResponse().getContentAsString(StandardCharsets.UTF_8);
         JsonNode tools = objectMapper.readTree(listJson);
-        assertEquals(11, tools.size());
+        assertEquals(15, tools.size());
 
         boolean hasSearchKnowledge = false;
         boolean hasListProjectTasks = false;
@@ -224,7 +224,7 @@ class AgentCoreTests {
         ArgumentCaptor<Map<String, Object>> chatCaptor = ArgumentCaptor.forClass(Map.class);
         verify(aiClientService).chat(chatCaptor.capture());
         assertNotNull(chatCaptor.getValue().get("tool_configs"));
-        assertTrue(((List<?>) chatCaptor.getValue().get("tool_configs")).size() == 11);
+        assertTrue(((List<?>) chatCaptor.getValue().get("tool_configs")).size() == 15);
     }
 
     @Test

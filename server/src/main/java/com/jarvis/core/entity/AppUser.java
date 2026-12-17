@@ -23,6 +23,9 @@ public class AppUser {
     @Column(nullable = false, length = 32)
     private String role = "MEMBER";
 
+    @Column(name = "family_id", nullable = false)
+    private Long familyId = 1L;
+
     @Column(nullable = false)
     private Instant createdAt = Instant.now();
 
@@ -35,5 +38,7 @@ public class AppUser {
     public void setPasswordHash(String passwordHash) { this.passwordHash = passwordHash; }
     public String getRole() { return role; }
     public void setRole(String role) { this.role = role; }
+    public Long getFamilyId() { return familyId != null && familyId > 0 ? familyId : 1L; }
+    public void setFamilyId(Long familyId) { this.familyId = (familyId != null && familyId > 0) ? familyId : 1L; }
     public Instant getCreatedAt() { return createdAt; }
 }

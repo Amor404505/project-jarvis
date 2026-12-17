@@ -1126,7 +1126,8 @@ export function ModelsPage({
                           type="button"
                           className="btn-primary"
                           style={{ width: 'auto', padding: '9px 16px' }}
-                          disabled={isSaving}
+                          disabled={!isAdmin || isSaving}
+                          title={!isAdmin ? '仅管理员可修改路由策略' : undefined}
                           onClick={() => void handleSaveRouting(sceneKey)}
                         >
                           {isSaving ? '保存中...' : '保存策略'}
