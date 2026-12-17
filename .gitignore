@@ -15,15 +15,22 @@ __pycache__/
 .venv/
 venv/
 
-# Node / Web
+# Node / Web / Desktop
 node_modules/
 dist/
+dist-test/
+release/
+desktop/node_modules/
+desktop/dist/
+desktop/dist-test/
+desktop/release/
 build/
 *.tsbuildinfo
 
 # Logs & local data
 logs/
 data/
+ai-service/data/models/
 *.log
 *.db
 *.sqlite3

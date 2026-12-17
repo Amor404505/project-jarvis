@@ -1,0 +1,92 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>JARVIS 桌面状态悬浮窗</title>
+    <style>
+      body {
+        margin: 0;
+        padding: 14px;
+        background: #0f172a;
+        color: #e2e8f0;
+        font-family: 'Segoe UI', 'Microsoft YaHei', sans-serif;
+        display: flex;
+        flex-direction: column;
+        gap: 10px;
+      }
+      .row { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
+      .title { font-weight: 700; font-size: 14px; color: #60a5fa; }
+      .card { background: #1e293b; border: 1px solid #334155; border-radius: 8px; padding: 10px; font-size: 12px; }
+      .actions { display: flex; gap: 8px; flex-wrap: wrap; }
+      button {
+        padding: 6px 10px;
+        border-radius: 6px;
+        border: 1px solid #3b82f6;
+        background: #2563eb;
+        color: #fff;
+        font-size: 12px;
+        cursor: pointer;
+      }
+      button.sec { background: #1e293b; border-color: #475569; }
+      input {
+        width: 100%;
+        padding: 6px 8px;
+        border-radius: 6px;
+        border: 1px solid #334155;
+        background: #0b1220;
+        color: #e2e8f0;
+        box-sizing: border-box;
+      }
+    </style>
+  </head>
+  <body>
+    <div class="row">
+      <span class="title">Project JARVIS 桌面助手</span>
+      <span id="ver" style="font-size:11px;color:#94a3b8;">v0.3.0</span>
+    </div>
+    <div class="card">
+      <div id="conn">正在检测家庭服务器连接...</div>
+      <div id="pet-status" style="margin-top:4px;color:#94a3b8;">小狗伙伴框架：BASE_FRAMEWORK_DONE</div>
+    </div>
+    <div class="card">
+      <div style="margin-bottom:4px;">家庭服务器 Web 地址：</div>
+      <input id="srv-url" placeholder="http://127.0.0.1:5173" />
+    </div>
+    <div class="actions">
+      <button id="btn-save">连接主控制台</button>
+      <button id="btn-pet" class="sec">切换小狗显示</button>
+      <button id="btn-upd" class="sec">检查更新</button>
+    </div>
+    <script>
+      async function init() {
+        if (!window.jarvisDesktop) return
+        const info = await window.jarvisDesktop.getInfo()
+        document.getElementById('ver').textContent = 'v' + info.version
+        document.getElementById('srv-url').value = info.config.serverUrl
+        const updateConn = (snap) => {
+          const el = document.getElementById('conn')
+          if (!snap) return
+          el.textContent = snap.online
+            ? '家庭服务器在线（' + snap.latencyMs + ' ms）'
+            : '家庭服务器离线：' + (snap.detail || '等待重连')
+        }
+        updateConn(info.health)
+        window.jarvisDesktop.onHealthChanged((payload) => {
+          updateConn(payload && payload.health ? payload.health : payload)
+        })
+        document.getElementById('btn-save').onclick = async () => {
+          const url = document.getElementById('srv-url').value
+          await window.jarvisDesktop.updateConfig({ serverUrl: url })
+          window.jarvisDesktop.showMain()
+        }
+        document.getElementById('btn-pet').onclick = () => window.jarvisDesktop.togglePet()
+        document.getElementById('btn-upd').onclick = async () => {
+          const res = await window.jarvisDesktop.checkUpdate()
+          document.getElementById('pet-status').textContent = res.releaseNotes
+        }
+      }
+      init()
+    </script>
+  </body>
+</html>
