@@ -7,22 +7,22 @@
 
 ---
 
-## 1. 当前阶段推进摘要（Pre-M3 / T-049 实施后基线，待阶段 0 验收合入）
+## 1. 当前阶段推进摘要（M4 开发与全套实测通过，待独立 Verifier 终签并推进 M5）
 
 | 能力域（M01–M15） | 阶段前基线 | 本轮计划/推进目标 | 外部依赖或延期说明 |
 |---|---|---|---|
 | **M01 AI 基础对话** | 6/6 `DONE` | 维持 `DONE`（`INTEGRATION_VERIFIED`） | — |
-| **M02 模型管理** | 5 `DONE`, 2 `PARTIAL`, 1 `DEFERRED` | M4 补齐多厂商适配器、健康/费用统计与 `T-027` 预算熔断 | 真实外部模型 Key 需用户 `.env` 或页面配置 |
-| **M03 语音交互** | 3 `BACKEND_ONLY`, 1 `BLOCKED`, 4 `NOT_STARTED` | **M3 已完成（`MOCK_VERIFIED`/`INTEGRATION_VERIFIED`）**：Web 可替换双引擎（WS + 浏览器原生）、输入/播报/打断/连续对话/设备选择/隐私策略、`GET /api/voice/status` 与 `deploy/download-voice-models.ps1` | 本地 `faster-whisper-small` `model.bin` 仍需用户按需执行缓存脚本下载（不入 Git） |
-| **M04 Agent 核心** | 5 `DONE`, 2 `PARTIAL` | M4 深化多步骤执行、重试/超时/中断恢复与领域专职路由 | — |
-| **M05 多模型与知识库** | 2 `DONE`, 1 `RESERVED`, 1 `NOT_STARTED` | M4 扩展 XLSX/PPTX 解析、Rerank 预留与检索评估 | — |
-| **M06 插件与工具系统** | 3 `DONE`, 2 `PARTIAL` | M4 完善动态插件启停注册中心、角色权限声明与 JSON Schema 校验 | — |
-| **M07 智能家居** | 1 `DONE`, 3 `MOCK`, 3 `PARTIAL`, 1 `RESERVED` | Pre-M3 (`T-049`) 修复审批越权/TTL/并发锁/离线拒控/HA `verifySsl`/滑块同步；M4 深化 HA WebSocket 实时订阅与能源/摄像头架构 | 真实 HA/IoT/摄像头硬件待用户接入（标 `MOCK_VERIFIED`/`RESERVED`） |
+| **M02 模型管理** | 5 `DONE`, 2 `PARTIAL`, 1 `DEFERRED` | **M4 已完成（`MOCK_VERIFIED`/`INTEGRATION_VERIFIED`）**：新增 Claude / Gemini / Grok 适配器与 `ModelBudgetService` 阈值熔断（`T-027`） | 真实外部模型 Key 需用户 `.env` 或页面配置 |
+| **M03 语音交互** | 3 `BACKEND_ONLY`, 1 `BLOCKED`, 4 `NOT_STARTED` | **M3 已完成并提交（`34132ac`）**：Web 可替换双引擎（WS + 浏览器原生）、输入/播报/打断/连续对话/设备选择/隐私策略、`GET /api/voice/status` 与 `deploy/download-voice-models.ps1` | 本地 `faster-whisper-small` `model.bin` 仍需用户按需执行缓存脚本下载（不入 Git） |
+| **M04 Agent 核心** | 5 `DONE`, 2 `PARTIAL` | **M4 已完成（`INTEGRATION_VERIFIED`）**：DAG `provider/model` 透传修复、领域专职路由（`SMART_HOME`/`EDUCATION`/`FAMILY`）、`CHILD` 角色敏感工具拦截 | — |
+| **M05 多模型与知识库** | 2 `DONE`, 1 `RESERVED`, 1 `NOT_STARTED` | **M4 已完成（`INTEGRATION_VERIFIED`）**：扩展 XLSX/PPTX 解析、`LexicalCrossRerankProvider` 与 `/v1/rag/evaluate` Precision/Recall/MRR 检索评估 | — |
+| **M06 插件与工具系统** | 3 `DONE`, 2 `PARTIAL` | M7 完善动态插件启停注册中心、角色权限声明与 JSON Schema 校验 | — |
+| **M07 智能家居** | 1 `DONE`, 3 `MOCK`, 3 `PARTIAL`, 1 `RESERVED` | Pre-M3 (`T-049`) 修复审批问题；**M4 (`T-053`) 已完成（`MOCK_VERIFIED`）**：`HomeAssistantWebSocketClient` 实时推送骨架、`InfraredDeviceAdapter`、历史能耗曲线（显式标注 `isSimulated`） | 真实 HA/IoT/摄像头硬件待用户接入（标 `MOCK_VERIFIED`/`RESERVED`） |
 | **M08 3D 家庭数字孪生** | 3 `DONE`, 2 `PARTIAL`, 1 `BLOCKED` | **`T-050 = DEFERRED`**（严禁改现有 3D 业务代码）；阶段 6 独立调研 9 个开源项目并输出评估报告 | 等 Human Supervisor 确认 3D 视觉方案与真实户型图 |
-| **M09 桌面小狗宠物** | 7 `NOT_STARTED`, 1 `BLOCKED` | **M3 已完成 `T-051`（`BASE_FRAMEWORK_DONE`）**：透明置顶右下角悬浮窗、拖拽/显隐、趴/坐/站自然动作、8 态 JARVIS 联动与换肤校验；M4 (`T-043`) 建独立摄像头视觉骨架 | `T-016` 等真实小狗照片；`T-043` 实流等摄像头 |
-| **M10 儿童教育** | 7 `NOT_STARTED` | M4 (`T-035`) 建立独立儿童教育模块 + `CHILD` 权限沙盒 + 练习/批改/错题/家长视图 | 暂无真实儿童档案时用隔离测试数据 |
-| **M11 家庭管理** | 1 `DONE`, 1 `PARTIAL`, 3 `NOT_STARTED` | M4 (`T-036`) 补齐家庭日程、Cron 提醒、多端通知同步与成员管理 | — |
-| **M12 文件与知识管理** | 3 `DONE`, 2 `PARTIAL` | M4 增强文档分类、权限、在线预览与摘要 | — |
+| **M09 桌面小狗宠物** | 7 `NOT_STARTED`, 1 `BLOCKED` | **M3 已完成并提交（`01d6cb7`, `BASE_FRAMEWORK_DONE`）**；**M4 (`T-043`) 已完成摄像头宠物视觉隐私授权骨架（`MOCK_VERIFIED`/`RESERVED`，默认关闭需显式授权）** | `T-016` 等真实小狗照片；`T-043` 实流等摄像头 |
+| **M10 儿童教育** | 7 `NOT_STARTED` | **M4 (`T-035`) 已完成（`INTEGRATION_VERIFIED`）**：独立儿童教育模块 + `CHILD` 权限沙盒（禁止控家/改预算/联网）+ 档案/出题/作答/错题闭环（Browser E2E PASS） | 暂无真实儿童档案时用隔离测试数据 |
+| **M11 家庭管理** | 1 `DONE`, 1 `PARTIAL`, 3 `NOT_STARTED` | **M4 (`T-036`) 已完成（`INTEGRATION_VERIFIED`）**：家庭日程、`@Scheduled` 定时提醒、多端通知分发与 `#/family` 面板（Browser E2E PASS） | — |
+| **M12 文件与知识管理** | 3 `DONE`, 2 `PARTIAL` | **M4 (`T-046`) 已完成（`INTEGRATION_VERIFIED`）**：文档 `category`/`tags` 元数据更新、在线 `/preview` 内容预览与权限校验 | — |
 | **M13 多端客户端** | 3 `PARTIAL`, 4 `NOT_STARTED` | **M3 已完成 `T-015` Windows Electron 客户端**（托盘、快捷键、开机自启、断网重连、更新接口、安装包已构建）；M5 (`T-037`/`T-054`/`T-047`) 交付移动端与玄关中控屏 | Android APK/iOS 真机签名受本地缺少 Android SDK/Xcode 限制如实标 `CODE_COMPLETE` |
 | **M14 权限与安全** | 1 `DONE`, 4 `PARTIAL` | Pre-M3 修复敏感操作审批隔离；M4 新增 `CHILD`；M7 完成多家庭 `family_id` 全面隔离与审计 | — |
 | **M15 部署与运维** | 4 `PARTIAL`, 4 `NOT_STARTED` | M6 落地 Win 服务器部署包、自启/看门狗、真恢复演练、Docker 迁移与版本更新 | — |

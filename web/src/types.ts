@@ -736,3 +736,80 @@ export interface SmartHomeOverviewView {
   activeFloorPlan: HomeFloorPlanView | null
   haConfig: HaConfigView
 }
+
+export interface FamilyEventView {
+  id: number
+  title: string
+  category: string
+  eventTime: string
+  remindAt?: string | null
+  repeatRule: string
+  status: string
+  reminded: boolean
+  notes?: string | null
+}
+
+export interface FamilyNotificationView {
+  id: number
+  title: string
+  content: string
+  channel: string
+  level: string
+  readFlag: boolean
+  createdAt: string
+}
+
+export interface EduProfileView {
+  id: number
+  childName: string
+  ageYears: number
+  gradeLevel: string
+  dailyLimitMinutes: number
+  usedTodayMinutes: number
+  safeModeEnforced: boolean
+}
+
+export interface EduExerciseView {
+  id: number
+  profileId: number
+  subject: string
+  gradeLevel: string
+  question: string
+  referenceHint: string
+  studentAnswer?: string | null
+  isCorrect?: boolean | null
+  feedback?: string | null
+  status: string
+}
+
+export interface EduMistakeView {
+  id: number
+  profileId: number
+  exerciseId: number
+  subject: string
+  question: string
+  studentAnswer: string
+  guidanceNote: string
+  mastered: boolean
+}
+
+export interface CameraVisionPolicyView {
+  deviceKey: string
+  protocol: string
+  streamEndpoint?: string | null
+  authorized: boolean
+  privacyMode: boolean
+  retentionDays: number
+  enabled: boolean
+}
+
+export interface ModelBudgetStatusView {
+  dailyTokenLimit: number
+  monthlyTokenLimit: number
+  dailyTokensUsed: number
+  monthlyTokensUsed: number
+  exceedAction: string
+  enabled: boolean
+  exceeded: boolean
+  statusMessage: string
+}

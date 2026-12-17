@@ -7,13 +7,19 @@ import type {
   AuditLog,
   AuthResponse,
   CameraDeviceView,
+  CameraVisionPolicyView,
   ChatAgentTaskSummary,
   ChatMessage,
   ChatSendRequest,
   ChatSendResponse,
   Conversation,
   DeviceControlResult,
+  EduExerciseView,
+  EduMistakeView,
+  EduProfileView,
   EnergyOverviewView,
+  FamilyEventView,
+  FamilyNotificationView,
   FloorPlanUploadResult,
   HaConfigUpdateRequest,
   HaConfigView,
@@ -28,6 +34,7 @@ import type {
   LayeredMemoryUpsertRequest,
   LayeredMemoryView,
   MemoryItem,
+  ModelBudgetStatusView,
   ModelProviderCreateRequest,
   ModelProviderUpdateRequest,
   ModelProviderView,
@@ -338,6 +345,52 @@ export const api = {
       body: formData,
     })
   },
+  smartHomeEnergyHistory: () => request<Record<string, unknown>>('/smart-home/energy/history'),
+  modelBudget: () => request<ModelBudgetStatusView>('/models/budget'),
+  updateModelBudget: (body: Record<string, unknown>) =>
+    request<ModelBudgetStatusView>('/models/budget', { method: 'PUT', body: JSON.stringify(body) }),
+  familyEvents: () => request<FamilyEventView[]>('/family/events'),
+  createFamilyEvent: (body: { title: string; category?: string; eventTime?: string; notes?: string }) =>
+    request<FamilyEventView>('/family/events', { method: 'POST', body: JSON.stringify(body) }),
+  completeFamilyEvent: (id: number) =>
+    request<FamilyEventView>(`/family/events/${id}/complete`, { method: 'POST' }),
+  deleteFamilyEvent: (id: number) =>
+    request<{ status: string }>(`/family/events/${id}`, { method: 'DELETE' }),
+  familyNotifications: () => request<FamilyNotificationView[]>('/family/notifications'),
+  publishFamilyNotification: (body: { title: string; content: string }) =>
+    request<FamilyNotificationView>('/family/notifications', { method: 'POST', body: JSON.stringify(body) }),
+  markNotificationRead: (id: number) =>
+    request<FamilyNotificationView>(`/family/notifications/${id}/read`, { method: 'POST' }),
+  eduProfiles: () => request<EduProfileView[]>('/education/profiles'),
+  createEduProfile: (body: { childName: string; ageYears: number; gradeLevel: string; dailyLimitMinutes: number }) =>
+    request<EduProfileView>('/education/profiles', { method: 'POST', body: JSON.stringify(body) }),
+  eduExercises: (profileId: number) =>
+    request<EduExerciseView[]>(`/education/exercises?profileId=${profileId}`),
+  generateEduExercise: (body: { profileId: number; subject: string }) =>
+    request<EduExerciseView>('/education/exercises/generate', { method: 'POST', body: JSON.stringify(body) }),
+  submitEduAnswer: (id: number, answer: string) =>
+    request<EduExerciseView>(`/education/exercises/${id}/submit`, {
+      method: 'POST',
+      body: JSON.stringify({ answer, spentMinutes: 3 }),
+    }),
+  eduMistakes: (profileId: number) =>
+    request<EduMistakeView[]>(`/education/mistakes?profileId=${profileId}`),
+  markMistakeMastered: (id: number) =>
+    request<EduMistakeView>(`/education/mistakes/${id}/mastered`, { method: 'POST' }),
+  eduParentProgress: (profileId: number) =>
+    request<Record<string, unknown>>(`/education/progress?profileId=${profileId}`),
+  petVisionPolicy: (deviceKey: string) =>
+    request<CameraVisionPolicyView>(`/vision/pet/policies/${encodeURIComponent(deviceKey)}`),
+  updatePetVisionPolicy: (deviceKey: string, body: Partial<CameraVisionPolicyView>) =>
+    request<CameraVisionPolicyView>(`/vision/pet/policies/${encodeURIComponent(deviceKey)}`, {
+      method: 'PUT',
+      body: JSON.stringify(body),
+    }),
+  analyzePetVision: (deviceKey: string, frameHint = 'resting') =>
+    request<Record<string, unknown>>(`/vision/pet/analyze/${encodeURIComponent(deviceKey)}`, {
+      method: 'POST',
+      body: JSON.stringify({ frame_hint: frameHint }),
+    }),
 }
 
 export function subscribeSmartHomeEvents(

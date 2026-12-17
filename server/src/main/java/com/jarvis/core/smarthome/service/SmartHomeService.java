@@ -8,11 +8,13 @@ import com.jarvis.core.security.UserPrincipal;
 import com.jarvis.core.service.ApiKeyCryptoService;
 import com.jarvis.core.service.AuditService;
 import com.jarvis.core.smarthome.adapter.HomeAssistantAdapter;
+import com.jarvis.core.smarthome.adapter.InfraredDeviceAdapter;
 import com.jarvis.core.smarthome.adapter.SmartHomeAdapter;
 import com.jarvis.core.smarthome.adapter.VirtualIoTAdapter;
 import com.jarvis.core.smarthome.dto.SmartHomeDtos.*;
 import com.jarvis.core.smarthome.entity.*;
 import com.jarvis.core.smarthome.repository.*;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
@@ -46,6 +48,18 @@ public class SmartHomeService {
     private final ObjectMapper objectMapper;
     private final SmartHomeSeedService seedService;
     private final Path floorPlanStorageDir;
+    private InfraredDeviceAdapter infraredDeviceAdapter;
+    private SmartHomeEnergySnapshotRepository energySnapshotRepository;
+
+    @Autowired(required = false)
+    public void setInfraredDeviceAdapter(InfraredDeviceAdapter infraredDeviceAdapter) {
+        this.infraredDeviceAdapter = infraredDeviceAdapter;
+    }
+
+    @Autowired(required = false)
+    public void setEnergySnapshotRepository(SmartHomeEnergySnapshotRepository energySnapshotRepository) {
+        this.energySnapshotRepository = energySnapshotRepository;
+    }
 
     public SmartHomeService(
             SmartHomeRoomRepository roomRepository,
@@ -664,6 +678,88 @@ public class SmartHomeService {
         return new HaProbeResult(true, "CONNECTED", cfg.getLastSyncMessage(), synced);
     }
 
+    @Transactional
+    public int applyHaWsStateChange(String entityId, String rawState, Map<String, Object> attrMap) {
+        if (entityId == null || entityId.isBlank()) return 0;
+        int updated = 0;
+        for (SmartHomeDeviceEntity dev : deviceRepository.findAllByOrderByRoomCodeAscIdAsc()) {
+            if ("HOME_ASSISTANT".equalsIgnoreCase(dev.getAdapterType()) && entityId.equals(dev.getHaEntityId())) {
+                Map<String, Object> next = new LinkedHashMap<>(parseMap(dev.getStateJson()));
+                next.put("haState", rawState);
+                if ("on".equalsIgnoreCase(rawState)) next.put("power", true);
+                else if ("off".equalsIgnoreCase(rawState)) next.put("power", false);
+                if (attrMap != null) {
+                    Double bVal = parseOptionalDouble(attrMap.get("brightness"));
+                    if (bVal != null) {
+                        next.put("brightness", (int) Math.max(0L, Math.min(100L, Math.round((bVal / 255.0) * 100.0))));
+                    }
+                    Double tVal = parseOptionalDouble(attrMap.get("temperature"));
+                    if (tVal != null) {
+                        next.put("targetTemp", (int) Math.round(tVal));
+                    }
+                }
+                boolean isOnline = !"unavailable".equalsIgnoreCase(rawState);
+                dev.setStateJson(toJson(next));
+                dev.setOnline(isOnline);
+                dev.setDeviceStatus(isOnline ? "ONLINE" : "OFFLINE");
+                deviceRepository.save(dev);
+                eventBroker.publish("device_updated", toDeviceView(dev));
+                updated++;
+            }
+        }
+        return updated;
+    }
+
+    @Transactional
+    public Map<String, Object> getEnergyHistory(UserPrincipal user) {
+        seedService.ensureSeeded();
+        Long familyId = user.effectiveFamilyId();
+        EnergyOverviewView overview = getEnergyOverview();
+        double totalWatts = overview.totalPowerWatts();
+        double voltage = 220.4;
+        double currentAmps = round1(totalWatts / voltage);
+
+        if (energySnapshotRepository != null) {
+            SmartHomeEnergySnapshotEntity snap = new SmartHomeEnergySnapshotEntity();
+            snap.setFamilyId(familyId);
+            snap.setTotalWatts(totalWatts);
+            snap.setVoltage(voltage);
+            snap.setCurrentAmps(currentAmps);
+            snap.setEstimatedKwh(overview.estimatedDailyKwh());
+            snap.setSimulated(overview.haDeviceCount() == 0);
+            snap.setRecordedAt(Instant.now());
+            energySnapshotRepository.save(snap);
+        }
+
+        List<Map<String, Object>> history = energySnapshotRepository != null
+                ? energySnapshotRepository.findTop48ByFamilyIdOrderByRecordedAtDescIdDesc(familyId).stream()
+                        .map(s -> Map.<String, Object>of(
+                                "id", s.getId(),
+                                "totalWatts", s.getTotalWatts(),
+                                "voltage", s.getVoltage(),
+                                "currentAmps", s.getCurrentAmps(),
+                                "estimatedKwh", s.getEstimatedKwh(),
+                                "isSimulated", s.isSimulated(),
+                                "recordedAt", s.getRecordedAt()
+                        ))
+                        .toList()
+                : List.of();
+
+        boolean isSimulated = overview.haDeviceCount() == 0;
+        Map<String, Object> result = new LinkedHashMap<>();
+        result.put("totalPowerWatts", totalWatts);
+        result.put("voltage", voltage);
+        result.put("currentAmps", currentAmps);
+        result.put("estimatedDailyKwh", overview.estimatedDailyKwh());
+        result.put("estimatedMonthlyCostRmb", overview.estimatedMonthlyCostRmb());
+        result.put("isSimulated", isSimulated);
+        result.put("simulationNotice", isSimulated ? "当前无真实电力监测硬件，电压/电流/电量曲线为仿真模拟数据" : "已接入 Home Assistant 实体能耗数据");
+        result.put("byRoom", overview.byRoom());
+        result.put("anomalies", overview.anomalies());
+        result.put("history", history);
+        return result;
+    }
+
     @Transactional(readOnly = true)
     public List<HomeFloorPlanView> listFloorPlans() {
         seedService.ensureSeeded();
@@ -851,6 +947,9 @@ public class SmartHomeService {
     private SmartHomeAdapter resolveAdapter(String adapterType) {
         if (homeAssistantAdapter.supports(adapterType)) {
             return homeAssistantAdapter;
+        }
+        if (infraredDeviceAdapter != null && infraredDeviceAdapter.supports(adapterType)) {
+            return infraredDeviceAdapter;
         }
         return virtualIoTAdapter;
     }

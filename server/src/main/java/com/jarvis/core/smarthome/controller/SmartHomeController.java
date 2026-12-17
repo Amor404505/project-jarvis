@@ -6,11 +6,13 @@ import com.jarvis.core.smarthome.service.SmartHomeEventBroker;
 import com.jarvis.core.smarthome.service.SmartHomeService;
 import org.springframework.core.io.FileSystemResource;
 import org.springframework.core.io.Resource;
+import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.web.bind.annotation.*;
 import org.springframework.web.multipart.MultipartFile;
+import org.springframework.web.server.ResponseStatusException;
 import org.springframework.web.servlet.mvc.method.annotation.SseEmitter;
 
 import java.nio.file.Files;
@@ -28,6 +30,12 @@ public class SmartHomeController {
     public SmartHomeController(SmartHomeService smartHomeService, SmartHomeEventBroker eventBroker) {
         this.smartHomeService = smartHomeService;
         this.eventBroker = eventBroker;
+    }
+
+    private static void forbidChild(UserPrincipal user) {
+        if (user != null && "CHILD".equalsIgnoreCase(user.role())) {
+            throw new ResponseStatusException(HttpStatus.FORBIDDEN, "儿童受限账号无权操控家庭智能设备或修改配置");
+        }
     }
 
     @GetMapping("/overview")
@@ -77,6 +85,7 @@ public class SmartHomeController {
             @PathVariable("deviceKey") String deviceKey,
             @RequestBody(required = false) DeviceControlRequest req
     ) {
+        forbidChild(user);
         Map<String, Object> cmd = req != null && req.command() != null ? req.command() : Map.of();
         String source = req != null ? req.source() : "WEB_UI";
         return smartHomeService.controlDevice(user, deviceKey, cmd, source, null);
@@ -122,12 +131,18 @@ public class SmartHomeController {
             @PathVariable("sceneKey") String sceneKey,
             @RequestParam(value = "source", required = false) String source
     ) {
+        forbidChild(user);
         return smartHomeService.activateScene(user, sceneKey, source);
     }
 
     @GetMapping("/energy")
     public EnergyOverviewView energy() {
         return smartHomeService.getEnergyOverview();
+    }
+
+    @GetMapping("/energy/history")
+    public Map<String, Object> energyHistory(@AuthenticationPrincipal UserPrincipal user) {
+        return smartHomeService.getEnergyHistory(user);
     }
 
     @GetMapping("/cameras")

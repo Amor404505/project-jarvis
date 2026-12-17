@@ -1,8 +1,9 @@
 import { useEffect, useRef, useState } from 'react'
-import { Bot, BookOpen, Box, Cpu, Home, LogOut, MessageSquare } from 'lucide-react'
+import { Bot, BookOpen, Box, Calendar, Cpu, Home, LogOut, MessageSquare } from 'lucide-react'
 import { api, getToken, setToken } from './api'
 import { AuthGate } from './components/AuthGate'
 import { ChatWorkflowPage, type TurnExtraData } from './pages/ChatWorkflowPage'
+import { FamilyPage } from './pages/FamilyPage'
 import { Home3DPage } from './pages/Home3DPage'
 import { KnowledgePage } from './pages/KnowledgePage'
 import { ModelsPage } from './pages/ModelsPage'
@@ -21,12 +22,13 @@ import type {
   UserInfo,
 } from './types'
 
-type ActiveView = 'chat' | 'smart-home' | 'home-3d' | 'models' | 'knowledge'
+type ActiveView = 'chat' | 'smart-home' | 'home-3d' | 'family' | 'models' | 'knowledge'
 
 function parseViewFromHash(): ActiveView {
   const hash = window.location.hash.replace(/^#\/?/, '')
   if (hash === 'smart-home') return 'smart-home'
   if (hash === 'home-3d') return 'home-3d'
+  if (hash === 'family') return 'family'
   if (hash === 'models') return 'models'
   if (hash === 'knowledge') return 'knowledge'
   return 'chat'
@@ -183,6 +185,14 @@ export default function App() {
             </button>
             <button
               type="button"
+              className={`nav-tab ${activeView === 'family' ? 'active' : ''}`}
+              onClick={() => navigateTo('family')}
+            >
+              <Calendar size={15} />
+              <span>家庭与教育</span>
+            </button>
+            <button
+              type="button"
               className={`nav-tab ${activeView === 'models' ? 'active' : ''}`}
               onClick={() => navigateTo('models')}
             >
@@ -272,6 +282,7 @@ export default function App() {
             }}
           />
         )}
+        {activeView === 'family' && <FamilyPage userRole={user.role} />}
         {activeView === 'models' && (
           <ModelsPage
             providers={managedProviders}
