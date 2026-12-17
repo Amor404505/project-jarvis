@@ -21,5 +21,6 @@
 | 14 | Stage 4 (M6 Update) | `2c6fb8de135b0b4015fd9dc0f92fb48ae1efc115` | `feat(update): complete update management` |
 | 15 | Stage 5 (M7 Multi-Home) | `80523cabfb11d7d9c1726f2ee30621cb426ac640` | `feat(platform): complete multi-user and multi-home architecture` |
 | 16 | Stage 5 (M7 Plugins) | `9c1bc7ac92a610170f7fb969f84ba14f5837e9f7` | `feat(plugin): complete modular extension system` |
-| 17 | Stage 6 (3D Research) | *本阶段提交 1（见当前最新 `git log`）* | `docs(research): complete 3D visual engine evaluation` |
-| 18 | Stage 6 (Final Docs) | *本阶段提交 2（见当前最新 `git log`）* | `docs(release): complete master delivery documentation` |
+| 17 | Stage 6 (3D Research) | `057dde73459531ed3b39ef5b981221c129362400` | `docs(research): complete 3D visual engine evaluation` |
+| 18 | Stage 6 (Final Docs) | `87bfe0f3f5c686b970b00179ae2b91c089cfe79f` | `docs(release): complete master delivery documentation` |
+| 19 | M7 Final Verification & Consistency | *本轮独立收尾提交（见最新 `git log -n 1`）* | `feat(m7): complete M7 family/plugin frontend consistency, tests and acceptance docs` |

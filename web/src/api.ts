@@ -13,13 +13,16 @@ import type {
   ChatSendRequest,
   ChatSendResponse,
   Conversation,
+  CreateFamilyResult,
   DeviceControlResult,
   EduExerciseView,
   EduMistakeView,
   EduProfileView,
   EnergyOverviewView,
   FamilyEventView,
+  FamilyInviteView,
   FamilyNotificationView,
+  FamilyOverviewView,
   FloorPlanUploadResult,
   HaConfigUpdateRequest,
   HaConfigView,
@@ -46,7 +49,9 @@ import type {
   ModelUsageOverview,
   PendingAction,
   PendingActionSummary,
+  PluginView,
   ProviderInfo,
+  RegisterPluginRequest,
   SceneActionSpec,
   SceneActivationResult,
   SmartHomeDeviceView,
@@ -390,6 +395,47 @@ export const api = {
     request<Record<string, unknown>>(`/vision/pet/analyze/${encodeURIComponent(deviceKey)}`, {
       method: 'POST',
       body: JSON.stringify({ frame_hint: frameHint }),
+    }),
+  currentFamily: () => request<FamilyOverviewView>('/families/current'),
+  createFamily: (body: { familyName: string; deploymentTier?: string }) =>
+    request<CreateFamilyResult>('/families', {
+      method: 'POST',
+      body: JSON.stringify(body),
+    }),
+  createFamilyInvite: (body: { targetRole?: string; ttlHours?: number }) =>
+    request<FamilyInviteView>('/families/invites', {
+      method: 'POST',
+      body: JSON.stringify(body),
+    }),
+  joinFamily: (inviteCode: string) =>
+    request<CreateFamilyResult>('/families/join', {
+      method: 'POST',
+      body: JSON.stringify({ inviteCode }),
+    }),
+  updateFamilyMemberRole: (userId: number, role: string) =>
+    request<FamilyOverviewView>(`/families/members/${userId}/role`, {
+      method: 'PATCH',
+      body: JSON.stringify({ role }),
+    }),
+  plugins: () => request<PluginView[]>('/plugins'),
+  registerPlugin: (body: RegisterPluginRequest) =>
+    request<PluginView>('/plugins/register', {
+      method: 'POST',
+      body: JSON.stringify(body),
+    }),
+  togglePlugin: (pluginKey: string, enabled: boolean) =>
+    request<PluginView>(`/plugins/${encodeURIComponent(pluginKey)}/toggle`, {
+      method: 'PATCH',
+      body: JSON.stringify({ enabled }),
+    }),
+  updatePluginConfig: (pluginKey: string, config: Record<string, unknown>) =>
+    request<PluginView>(`/plugins/${encodeURIComponent(pluginKey)}/config`, {
+      method: 'PATCH',
+      body: JSON.stringify({ config }),
+    }),
+  uninstallPlugin: (pluginKey: string) =>
+    request<{ status: string; pluginKey: string }>(`/plugins/${encodeURIComponent(pluginKey)}`, {
+      method: 'DELETE',
     }),
 }
 

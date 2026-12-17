@@ -813,3 +813,60 @@ export interface ModelBudgetStatusView {
   exceeded: boolean
   statusMessage: string
 }
+
+export interface FamilyMemberView {
+  userId: number
+  username: string
+  displayName: string
+  role: string
+  joinedAt: string
+}
+
+export interface FamilyOverviewView {
+  familyId: number
+  familyName: string
+  deploymentTier: string
+  ownerUserId?: number | null
+  members: FamilyMemberView[]
+}
+
+export interface FamilyInviteView {
+  id: number
+  familyId: number
+  inviteCode: string
+  targetRole: string
+  used: boolean
+  expiresAt: string
+}
+
+export interface CreateFamilyResult {
+  family: FamilyOverviewView
+  auth: AuthResponse
+}
+
+export interface PluginView {
+  id: number
+  familyId: number
+  pluginKey: string
+  displayName: string
+  category: string
+  version: string
+  description: string
+  enabled: boolean
+  builtin: boolean
+  permissions: string[]
+  tools: string[]
+  config: Record<string, unknown>
+  updatedAt: string
+}
+
+export interface RegisterPluginRequest {
+  pluginKey: string
+  displayName: string
+  category?: string
+  version?: string
+  description?: string
+  permissions?: string[]
+  tools?: string[]
+  config?: Record<string, unknown>
+}

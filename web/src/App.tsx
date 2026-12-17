@@ -302,7 +302,16 @@ export default function App() {
             }}
           />
         )}
-        {activeView === 'family' && <FamilyPage userRole={user.role} />}
+        {activeView === 'family' && (
+          <FamilyPage
+            userRole={user.role}
+            onAuthContextUpdated={async (auth) => {
+              setToken(auth.token)
+              setUser(auth.user)
+              await refreshWorkspace()
+            }}
+          />
+        )}
         {activeView === 'models' && (
           <ModelsPage
             providers={managedProviders}

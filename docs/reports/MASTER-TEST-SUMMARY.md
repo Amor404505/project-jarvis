@@ -1,14 +1,14 @@
 # Project JARVIS｜全栈自动化测试与实测汇总（MASTER-TEST-SUMMARY）
 
-> **最终全量回归时间**：2026-12-17 19:09（全部 5 个技术栈构建与测试套件均在最新代码上复跑通过，`0` 跳过、`0` 失败）
+> **最终全量回归时间**：2026-12-17 19:29（全部 5 个技术栈构建与测试套件均在最新代码上复跑通过，`0` 跳过、`0` 失败）
 
 ## 1. 全栈自动化测试总表（最新终态复跑）
 
 | 模块 | 执行目录与命令 | 最新结果 | 明细统计 |
 |---|---|---|---|
-| **Java 后端** | `server/`: `D:\dev-tools\maven\bin\mvn.cmd test -q` | **PASS** | `13` 测试类共 **`59`** 项用例全部通过（`fail=0, err=0, skip=0`）：`AgentCoreTests`(5), `JarvisApplicationTests`(9), `KnowledgeBaseTests`(4), `M4CapabilitiesTests`(4), `M5MobileSessionTests`(1), `M6SystemVersionTests`(1), `M7PlatformPluginTests`(2), `ModelManagementTests`(6), `ModelRoutingAndUsageTests`(4), `MultiAgentIntegrationTests`(6), `SmartHomeAndFloorPlanTests`(5), `T049SmartHomeSecurityTests`(6), `VoiceGatewayTests`(6) |
-| **Python AI 服务** | `ai-service/`: `.\.venv\Scripts\python.exe -m pytest -q` | **PASS** | **`71 passed`** in 36.08s（含 M4 新增多模型/Rerank/儿童工具隔离/宠物视觉门用例） |
-| **React Web 前端** | `web/`: `npm run build && npm test` | **PASS** | `tsc -b && vite build` 成功；`voiceEngine.test.ts` **`4/4`** 通过 |
+| **Java 后端** | `server/`: `D:\dev-tools\maven\bin\mvn.cmd test` | **PASS** | `13` 测试类共 **`59`** 项用例全部通过（`fail=0, err=0, skip=0`）：`AgentCoreTests`(5), `JarvisApplicationTests`(9), `KnowledgeBaseTests`(4), `M4CapabilitiesTests`(4), `M5MobileSessionTests`(1), `M6SystemVersionTests`(1), `M7PlatformPluginTests`(2，已扩充跨家庭调权/410过期邀请/预算教育及插件隔离断言), `ModelManagementTests`(6), `ModelRoutingAndUsageTests`(4), `MultiAgentIntegrationTests`(6), `SmartHomeAndFloorPlanTests`(5), `T049SmartHomeSecurityTests`(6), `VoiceGatewayTests`(6) |
+| **Python AI 服务** | `ai-service/`: `.\.venv\Scripts\python.exe -m pytest -q` | **PASS** | **`71 passed`** in 23.31s（含 M4 新增多模型/Rerank/儿童工具隔离/宠物视觉门用例） |
+| **React Web 前端** | `web/`: `npm run build && npm test` | **PASS** | `tsc -b && vite build` 成功；`voiceEngine.test.ts` (4/4) + `pluginState.test.ts` (4/4) 共 **`8/8`** 通过 |
 | **移动端前端** | `mobile/`: `npm run build && npm test` | **PASS** | `tsc && vite build` 成功；`mobile.test.ts` **`3/3`** 通过 |
 | **Win 桌面端与宠物** | `desktop/`: `npm test` + 前序 `--smoke-test` / `dist:win` | **PASS** | `desktop.test.ts` **`5/5`** 通过；M3 Electron `--smoke-test`（8 态联动）PASS；生成安装包 `desktop/release/Project JARVIS-0.3.0-win-x64.exe`（81,477,678 bytes） |
 
