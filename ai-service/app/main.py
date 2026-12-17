@@ -75,6 +75,21 @@ async def list_providers(
     return model_router.list_providers()
 
 
+@app.get("/v1/voice/status")
+async def voice_status(
+    x_internal_token: str | None = Header(default=None),
+) -> dict[str, Any]:
+    _verify_internal_token(x_internal_token)
+    return {
+        "voice_enabled": settings.voice_enabled,
+        "default_asr": voice_router.default_asr_provider_name(),
+        "default_tts": voice_router.default_tts_provider_name(),
+        "asr_providers": voice_router.list_asr_providers(),
+        "tts_providers": voice_router.list_tts_providers(),
+        "privacy_policy": "录音仅在当前会话内存中实时转写，默认不保存原始音频文件至磁盘。",
+    }
+
+
 @app.post("/v1/models/test", response_model=ModelTestResponse)
 async def test_model_connection(
     req: ModelTestRequest,

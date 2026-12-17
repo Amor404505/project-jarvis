@@ -59,6 +59,19 @@ export interface MemoryItem {
   createdAt: string
 }
 
+export interface VoiceStatusResponse {
+  voice_enabled: boolean
+  default_asr: string
+  default_tts: string
+  asr_providers: Array<{ name: string; configured: boolean; active_by_default?: boolean }>
+  tts_providers: Array<{ name: string; configured: boolean; codec?: string; sample_rate?: number }>
+  privacy_policy?: string
+}
+
+export interface WsTicketResponse {
+  ticket: string
+  expiresInSeconds: number
+}
 export interface PendingAction {
   id: number
   actionKey: string

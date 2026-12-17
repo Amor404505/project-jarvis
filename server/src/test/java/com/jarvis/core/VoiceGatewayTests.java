@@ -178,6 +178,27 @@ class VoiceGatewayTests {
         assertEquals(30L, json.get("expiresInSeconds").asLong());
         String ticket = json.get("ticket").asText();
         assertFalse(ticket.isBlank());
+
+        // 校验 /api/voice/status 接口受 JWT 保护且返回语音引擎状态
+        ResponseEntity<String> unauthStatus = restTemplate.getForEntity(
+                baseHttpUrl() + "/api/voice/status",
+                String.class
+        );
+        assertTrue(
+                unauthStatus.getStatusCode() == HttpStatus.UNAUTHORIZED
+                        || unauthStatus.getStatusCode() == HttpStatus.FORBIDDEN
+        );
+
+        ResponseEntity<String> authStatus = restTemplate.exchange(
+                baseHttpUrl() + "/api/voice/status",
+                HttpMethod.GET,
+                new HttpEntity<>(headers),
+                String.class
+        );
+        assertEquals(HttpStatus.OK, authStatus.getStatusCode());
+        JsonNode statusJson = objectMapper.readTree(authStatus.getBody());
+        assertTrue(statusJson.has("default_asr"));
+        assertTrue(statusJson.has("privacy_policy"));
         return ticket;
     }
 

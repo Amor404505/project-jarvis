@@ -89,6 +89,26 @@ public class AiClientService {
         }
     }
 
+    public Map<String, Object> voiceStatus() {
+        try {
+            HttpRequest req = baseRequest("/v1/voice/status", Duration.ofSeconds(5)).GET().build();
+            HttpResponse<String> resp = httpClient.send(req, HttpResponse.BodyHandlers.ofString());
+            if (resp.statusCode() >= 200 && resp.statusCode() < 300) {
+                return objectMapper.readValue(resp.body(), new TypeReference<>() {});
+            }
+        } catch (Exception ignored) {
+            // fallback below
+        }
+        Map<String, Object> fallback = new LinkedHashMap<>();
+        fallback.put("voice_enabled", false);
+        fallback.put("default_asr", "browser-native");
+        fallback.put("default_tts", "browser-native");
+        fallback.put("asr_providers", List.of());
+        fallback.put("tts_providers", List.of());
+        fallback.put("privacy_policy", "录音仅在当前会话内存中实时转写，默认不保存原始音频文件至磁盘。");
+        return fallback;
+    }
+
     public AiChatResponse chat(Map<String, Object> payload) throws Exception {
         String json = objectMapper.writeValueAsString(payload);
         HttpRequest req = baseRequest("/v1/chat")

@@ -9,11 +9,14 @@ import {
   Send,
   ShieldAlert,
   Trash2,
+  Volume2,
 } from 'lucide-react'
 import { api, streamChat } from '../api'
 import { AgentDagTaskCard, InlineDagSummaryCard } from '../components/AgentDagPanel'
 import { CitationList } from '../components/CitationList'
 import { ConfirmDialog } from '../components/ConfirmDialog'
+import { VoiceControlBar } from '../components/VoiceControlBar'
+import { emitJarvisUiState } from '../voice/voiceEngine'
 import type {
   AgentStepExecutionResult,
   AgentTaskView,
@@ -158,6 +161,8 @@ export function ChatWorkflowPage({
   const [confirmBusy, setConfirmBusy] = useState(false)
 
   const bottomRef = useRef<HTMLDivElement>(null)
+  const voiceSpeakRef = useRef<((text: string) => void) | null>(null)
+  const wsAssistantTempIdRef = useRef<number | null>(null)
 
   useEffect(() => {
     if (activeConvId === null) {
@@ -232,14 +237,15 @@ export function ChatWorkflowPage({
     void sendMessage(retryText)
   }
 
-  async function sendMessage(overrideText?: string) {
+  async function sendMessage(overrideText?: string): Promise<string | null> {
     const text = (overrideText ?? input).trim()
-    if (!text || streaming) return
+    if (!text || streaming) return null
 
     if (overrideText === undefined) {
       setInput('')
     }
     setStreaming(true)
+    emitJarvisUiState('thinking', '正在生成回复')
     setStreamTools([])
     setLiveDagStatus(null)
     setLiveDagSteps([])
@@ -271,6 +277,7 @@ export function ChatWorkflowPage({
     let resolvedConvId = activeConvId
     let hasDone = false
     let hasError = false
+    let finalReplyText: string | null = null
     let latestCitations: KnowledgeCitationView[] | undefined
     let latestAgentTask: ChatAgentTaskSummary | null | undefined
 
@@ -316,6 +323,7 @@ export function ChatWorkflowPage({
           },
           onDone: async (done) => {
             hasDone = true
+            finalReplyText = done.reply
             latestCitations = done.citations
             latestAgentTask = done.agentTask
             setMessages((prev) =>
@@ -376,8 +384,12 @@ export function ChatWorkflowPage({
             : m,
         ),
       )
+      emitJarvisUiState('task_failed', msg)
     } finally {
       setStreaming(false)
+      if (!hasError && hasDone) {
+        emitJarvisUiState('task_success', '回复完成')
+      }
       if (!hasError && hasDone && resolvedConvId) {
         api
           .messages(resolvedConvId)
@@ -404,6 +416,7 @@ export function ChatWorkflowPage({
         api.conversations().then(onConversationsChange).catch(() => {})
       }
     }
+    return finalReplyText
   }
 
   async function handleCreateDagTask() {
@@ -811,10 +824,20 @@ export function ChatWorkflowPage({
                     <CitationList citations={m.citations} />
                   )}
                   {m.provider && (
-                    <div className="msg-meta">
+                    <div className="msg-meta" style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
                       <span>
                         {m.provider} / {m.model}
                       </span>
+                      {m.role === 'assistant' && m.content && !m.isError && (
+                        <button
+                          type="button"
+                          className="btn-xs"
+                          onClick={() => voiceSpeakRef.current?.(m.content)}
+                          title="语音朗读此条回复"
+                        >
+                          <Volume2 size={11} /> 朗读
+                        </button>
+                      )}
                     </div>
                   )}
                 </div>
@@ -863,6 +886,41 @@ export function ChatWorkflowPage({
             </div>
           </div>
         ))}
+
+        <VoiceControlBar
+          activeConvId={activeConvId}
+          selectedProvider={resolveModelSelection().provider}
+          streaming={streaming}
+          speakRef={voiceSpeakRef}
+          onSubmitVoiceText={(txt) => sendMessage(txt)}
+          onWsTranscriptUser={(txt) => {
+            const nowIso = new Date().toISOString()
+            const uId = Date.now()
+            const aId = uId + 1
+            wsAssistantTempIdRef.current = aId
+            setMessages((prev) => [
+              ...prev,
+              { id: uId, conversationId: activeConvId ?? 0, role: 'user', content: txt, createdAt: nowIso },
+              { id: aId, conversationId: activeConvId ?? 0, role: 'assistant', content: '', createdAt: nowIso },
+            ])
+          }}
+          onWsAssistantToken={(chunk) => {
+            const aId = wsAssistantTempIdRef.current
+            if (!aId) return
+            setMessages((prev) => prev.map((m) => (m.id === aId ? { ...m, content: m.content + chunk } : m)))
+          }}
+          onWsConversationAssigned={(convId) => setActiveConvId(convId)}
+          onWsDone={async (data) => {
+            const convId = typeof data.conversationId === 'number' ? data.conversationId : activeConvId
+            if (convId) {
+              setActiveConvId(convId)
+              const persisted = await api.messages(convId).catch(() => null)
+              if (persisted) setMessages(persisted)
+            }
+            wsAssistantTempIdRef.current = null
+            await onRefreshWorkspace().catch(() => {})
+          }}
+        />
 
         <form
           className="chat-input-bar"

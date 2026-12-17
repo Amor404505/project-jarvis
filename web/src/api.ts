@@ -50,6 +50,8 @@ import type {
   TodoItem,
   ToolCallRecord,
   UserInfo,
+  VoiceStatusResponse,
+  WsTicketResponse,
 } from './types'
 
 const TOKEN_KEY = 'jarvis_jwt_token'
@@ -110,6 +112,8 @@ export const api = {
       body: JSON.stringify({ username, password }),
     }),
   me: () => request<UserInfo>('/auth/me'),
+  createWsTicket: () => request<WsTicketResponse>('/auth/ws-ticket', { method: 'POST' }),
+  voiceStatus: () => request<VoiceStatusResponse>('/voice/status'),
   providers: () => request<ProviderInfo[]>('/providers'),
   conversations: () => request<Conversation[]>('/conversations'),
   messages: (convId: number) => request<ChatMessage[]>(`/conversations/${convId}/messages`),

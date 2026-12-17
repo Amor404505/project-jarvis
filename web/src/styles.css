@@ -2108,3 +2108,134 @@ textarea {
   height: 9px;
   border-radius: 50%;
 }
+
+/* M3 Web 语音控制栏 */
+.voice-bar-wrap {
+  margin: 0 20px 8px;
+  padding: 8px 12px;
+  border-radius: 10px;
+  border: 1px solid #263349;
+  background: rgba(15, 23, 42, 0.72);
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.voice-bar-main {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.voice-bar-left,
+.voice-bar-right,
+.voice-playback-ctrls {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.voice-mic-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 12px;
+  border-radius: 999px;
+  border: 1px solid #2563eb;
+  background: linear-gradient(135deg, #2563eb, #1d4ed8);
+  color: #fff;
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.voice-mic-btn.recording {
+  border-color: #ef4444;
+  background: linear-gradient(135deg, #dc2626, #b91c1c);
+}
+
+.voice-mic-btn:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+
+.voice-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 12px;
+  color: #94a3b8;
+  padding: 3px 8px;
+  border-radius: 999px;
+  background: rgba(30, 41, 59, 0.75);
+}
+
+.voice-pill.listening {
+  color: #fca5a5;
+  background: rgba(127, 29, 29, 0.45);
+}
+
+.voice-pill.thinking {
+  color: #93c5fd;
+  background: rgba(30, 58, 138, 0.45);
+}
+
+.voice-pill.speaking {
+  color: #6ee7b7;
+  background: rgba(6, 78, 59, 0.45);
+}
+
+.voice-pill.error {
+  color: #fdba74;
+  background: rgba(124, 45, 18, 0.55);
+}
+
+.voice-live-transcript {
+  font-size: 12px;
+  color: #cbd5e1;
+  background: rgba(30, 41, 59, 0.6);
+  padding: 5px 8px;
+  border-radius: 6px;
+}
+
+.voice-live-transcript.speaking {
+  border-left: 3px solid #10b981;
+}
+
+.voice-error-inline {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 12px;
+  color: #fecaca;
+  background: rgba(127, 29, 29, 0.35);
+  border: 1px solid rgba(239, 68, 68, 0.35);
+  padding: 5px 8px;
+  border-radius: 6px;
+}
+
+.voice-settings-drawer {
+  border-top: 1px solid #263349;
+  padding-top: 8px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.voice-settings-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(190px, 1fr));
+  gap: 10px;
+}
+
+.voice-privacy-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
+  color: #94a3b8;
+}
