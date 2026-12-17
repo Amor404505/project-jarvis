@@ -1,0 +1,67 @@
+services:
+  mysql:
+    image: mysql:8.4
+    restart: unless-stopped
+    environment:
+      MYSQL_DATABASE: ${MYSQL_DB:-jarvis}
+      MYSQL_ROOT_PASSWORD: ${MYSQL_PASSWORD}
+    # 严禁暴露 3306 到宿主机公网接口，仅内部 Docker 网络互通
+    volumes:
+      - jarvis_mysql:/var/lib/mysql
+    healthcheck:
+      test: ["CMD", "mysqladmin", "ping", "-h", "localhost"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+
+  qdrant:
+    image: qdrant/qdrant:v1.12.1
+    restart: unless-stopped
+    # 仅内部网络访问，不暴露公网端口
+    volumes:
+      - jarvis_qdrant:/qdrant/storage
+
+  ai-service:
+    build:
+      context: ../..
+      dockerfile: deploy/docker/ai-service.Dockerfile
+    restart: unless-stopped
+    env_file:
+      - ../../.env
+    depends_on:
+      - qdrant
+
+  server:
+    build:
+      context: ../..
+      dockerfile: deploy/docker/server.Dockerfile
+    restart: unless-stopped
+    env_file:
+      - ../../.env
+    environment:
+      MYSQL_HOST: mysql
+      AI_SERVICE_URL: http://ai-service:8001
+    ports:
+      - "127.0.0.1:8080:8080"
+    depends_on:
+      mysql:
+        condition: service_healthy
+      ai-service:
+        condition: service_started
+    volumes:
+      - jarvis_kb:/app/data/kb
+
+  web:
+    build:
+      context: ../..
+      dockerfile: deploy/docker/web.Dockerfile
+    restart: unless-stopped
+    ports:
+      - "80:80"
+    depends_on:
+      - server
+
+volumes:
+  jarvis_mysql:
+  jarvis_qdrant:
+  jarvis_kb:
