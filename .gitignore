@@ -29,6 +29,7 @@ mobile/dist/
 mobile/android/build/
 mobile/android/.gradle/
 mobile/ios/App/Pods/
+research/3d-visual-evaluation/repos/
 build/
 *.tsbuildinfo
 
