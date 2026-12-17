@@ -7,7 +7,7 @@
 
 ---
 
-## 1. 当前阶段推进摘要（M5 移动端与中控屏实测通过，待独立 Verifier 终签并推进 M6）
+## 1. 当前阶段推进摘要（M6 Windows 家庭服务器运维与真恢复演练通过，待独立 Verifier 终签并推进 M7）
 
 | 能力域（M01–M15） | 阶段前基线 | 本轮计划/推进目标 | 外部依赖或延期说明 |
 |---|---|---|---|
@@ -25,7 +25,7 @@
 | **M12 文件与知识管理** | 3 `DONE`, 2 `PARTIAL` | **M4 (`T-046`) 已完成（`INTEGRATION_VERIFIED`）**：文档 `category`/`tags` 元数据更新、在线 `/preview` 内容预览与权限校验 | — |
 | **M13 多端客户端** | 3 `PARTIAL`, 4 `NOT_STARTED` | **M3 已完成 `T-015` Windows Electron**；**M5 已交付 `T-037` Android / `T-054` iOS 统一端 (`mobile/`) 与 `T-047` `#/control-panel` 玄关中控屏（E2E PASS）** | Android APK/iOS 真机签名受本地缺少 Android SDK/Xcode 限制如实标 `CODE_COMPLETE` |
 | **M14 权限与安全** | 1 `DONE`, 4 `PARTIAL` | Pre-M3 修复敏感操作审批隔离；M4 新增 `CHILD`；M7 完成多家庭 `family_id` 全面隔离与审计 | — |
-| **M15 部署与运维** | 4 `PARTIAL`, 4 `NOT_STARTED` | M6 落地 Win 服务器部署包、自启/看门狗、真恢复演练、Docker 迁移与版本更新 | — |
+| **M15 部署与运维** | 4 `PARTIAL`, 4 `NOT_STARTED` | **M6 (`T-038`, `T-048`, `T-055`) 已完成**：Win 服务器运行套件（`D:\jarvis-server-runtime` 参数化）、真实 `mysqldump`+`SHA256SUMS` 备份与恢复演练 PASS、`SystemVersionController` 更新接口、Docker/Mini PC 迁移方案 | 本地无 Docker 引擎，`deploy/docker/` 诚实标 `CODE_COMPLETE` |
 
 ---
 

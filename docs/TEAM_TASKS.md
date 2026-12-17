@@ -6,7 +6,7 @@
 
 ## 1. 当前基线入口
 
-- **当前阶段**：**M5（移动端与玄关中控屏）开发与全套测试 + `#/control-panel` Browser E2E 已通过，待独立 Verifier 验收与本地 Commit 后进入 M6**（M4 已提交至 `7e38927`/`870e0c0`/`721245c`；`T-050` 维持 `DEFERRED`，3D 业务代码保持冻结；`T-016` 待照片）。总控路线见 [MASTER-ROADMAP.md](./MASTER-ROADMAP.md)，需求覆盖见 [MASTER-REQUIREMENTS-COVERAGE.md](./MASTER-REQUIREMENTS-COVERAGE.md)，执行计划见 [MASTER-AUTODEV-EXECUTION-PLAN.md](./MASTER-AUTODEV-EXECUTION-PLAN.md)。
+- **当前阶段**：**M6（Windows 家庭服务器部署、真实备份恢复演练、更新管理与 Docker 迁移包）全套实测通过，待独立 Verifier 验收与本地 Commit 后进入 M7**（M5 已提交至 `6956a75`/`8914cd2`/`6e5f419`；`T-050` 维持 `DEFERRED`，3D 业务代码保持冻结；`T-016` 待照片）。总控路线见 [MASTER-ROADMAP.md](./MASTER-ROADMAP.md)，需求覆盖见 [MASTER-REQUIREMENTS-COVERAGE.md](./MASTER-REQUIREMENTS-COVERAGE.md)，执行计划见 [MASTER-AUTODEV-EXECUTION-PLAN.md](./MASTER-AUTODEV-EXECUTION-PLAN.md)。
 - **热态与决策**：完整当前基线、Git 状态、阻塞边界与生效技术决策见 [CURRENT_STATE.md](./context/CURRENT_STATE.md) 与 [ACTIVE_DECISIONS.md](./context/ACTIVE_DECISIONS.md)。
 - **产品规划与连续性基线**：全项目历史连续性（**45 项历史追踪项**：T 系列 30 项 + 非 T 系列 15 项；39 项已完成并验收）、**52 项产品功能**完成度、追踪矩阵与 M3+ 重建路线图位于 [docs/product/](./product/PRODUCT_ROADMAP.md)。
 - **历史归档（L3）**：`T-001`–`T-022` 全量任务、7 项历史遗留观察与 M2/M2.5 前期决策无损归档于 [TASKS_HISTORY_T001_T022.md](./context/archive/TASKS_HISTORY_T001_T022.md)。
@@ -40,8 +40,9 @@
 | T-049 | Pre-M3 安全加固 | 修复 `MEMBER` 自批门锁/总闸越权、审批过期/并发防重/失败回滚、离线设备拒控、`verifySsl` 与数字强转、前端滑块同步及语音家居摘要 | `@backend` + `@frontend` + `@qa` + `@verifier` | `P0-P3` | `server/`、`ai-service/`、`web/src/`（禁改 `home3d/`） | **已完成并提交（`b1cb294`）** | `mvn test` 51/51、`pytest` 67/67、`web build` PASS、Browser E2E + **GO** |
 | T-050 | P3 遗留（**暂缓**） | 3D 户型校准联动、PDF 叠加边界与 3D 文档对齐（**仅允许阶段 6 独立目录调研，严禁改现有 3D 业务代码**） | — | `T-041` | 禁止修改 `web/src/home3d/*` 与 `Home3DPage.tsx` | **`DEFERRED`（不影响 M3/M4 推进）** | — |
 | T-034, T-035, T-036, T-043, T-046, T-052, T-053 | M4 AI 与智能家居深化 | Claude/Gemini/Grok 适配器、DAG 专职角色与 `provider` 透传、XLSX/PPTX 与 Rerank 评估、KB 分类/预览、儿童教育与 `CHILD` 隔离、家庭日程/通知、HA WebSocket/红外/模拟能源、宠物视觉隐私授权 | `@ai` + `@backend` + `@frontend` + `@qa` | `M3` | `docs/db/`、`ai-service/`、`server/`、`web/src/` | **已完成并提交（`7e38927`/`870e0c0`/`721245c`）** | `mvn test` 55/55、`pytest` 71/71、`web build & test` 4/4、`desktop test` 5/5、`#/family` E2E + **GO** |
-| T-037, T-054, T-047 | M5 移动端与玄关中控屏 | 统一设备会话与 `/api/auth/{refresh,sessions}`、`mobile/` Android/iOS/Tablet 统一客户端、Web `#/control-panel` 横屏触控中控屏（含触控锁定、室温/光线联动与模拟能源标识） | `@backend` + `@frontend` + `@mobile` + `@qa` | `M4` | `docs/db/`、`server/`、`mobile/`、`web/src/` | **M5 实测与 E2E 完成（原生 APK/IPA 标 `CODE_COMPLETE`，待 Verifier）** | `M5MobileSessionTests`、`mobile` build+test 3/3、`#/control-panel` E2E PASS（0 error） |
-| T-038, T-048, T-055, T-056 | M6–M7（后续波次） | M6 Win 部署备份与更新、M7 多家庭隔离与插件中心 | Coordinator + 各角色 | `M5` | 全栈（见 [MASTER-AUTODEV-EXECUTION-PLAN.md](./MASTER-AUTODEV-EXECUTION-PLAN.md)） | **待按阶段连续推进** | — |
+| T-037, T-054, T-047 | M5 移动端与玄关中控屏 | 统一设备会话与 `/api/auth/{refresh,sessions}`、`mobile/` Android/iOS/Tablet 统一客户端、Web `#/control-panel` 横屏触控中控屏（含触控锁定、室温/光线联动与模拟能源标识） | `@backend` + `@frontend` + `@mobile` + `@qa` | `M4` | `docs/db/`、`server/`、`mobile/`、`web/src/` | **已完成并提交（`6956a75`/`8914cd2`/`6e5f419`；原生 APK/IPA 标 `CODE_COMPLETE`）** | `M5MobileSessionTests`、`mobile` build+test 3/3、`#/control-panel` E2E PASS（0 error） |
+| T-038, T-048, T-055 | M6 服务器部署/备份/更新 | `deploy/prod-win10/`（参数化 `-RuntimeRoot`、启停/自启/看门狗）、`backup-jarvis.ps1`+`restore-jarvis.ps1` 真库备份恢复演练、`SystemVersionController` 更新接口、`deploy/docker/` 迁移包 | `@devops` + `@backend` + `@qa` | `M5` | `deploy/prod-win10/`、`deploy/docker/`、`server/` | **M6 实测与真恢复演练完成（Docker 标 `CODE_COMPLETE`，待 Verifier）** | AST 10 脚本 PASS、临时库真备份恢复 `2:m6-drill-alpha,m6-drill-beta` PASS、`M6SystemVersionTests` PASS |
+| T-056 | M7（后续波次） | M7 多家庭隔离与模块化插件注册体系 | Coordinator + 各角色 | `M6` | 全栈（见 [MASTER-AUTODEV-EXECUTION-PLAN.md](./MASTER-AUTODEV-EXECUTION-PLAN.md)） | **待推进** | — |
 
 ### 2.1 M2.5 收口遗留与后续观察（已转入 `docs/product/FEATURE_TRACEABILITY.md`）
 - **`T-024` 观察项 1（已修复）**：`web/src/pages/ModelsPage.tsx` 场景路由“保存策略”按钮已补充 `disabled={!isAdmin || isSaving}`。
