@@ -307,17 +307,39 @@ TOOL_SCHEMAS: list[dict[str, Any]] = [
 ]
 
 
+_CHILD_BLOCKED_TOOLS = frozenset(
+    {
+        "control_smart_home_device",
+        "activate_smart_home_scene",
+        "request_sensitive_action",
+        "web_search",
+        "fetch_webpage",
+    }
+)
+
+
+def is_tool_allowed_for_role(tool_name: str, user_role: str | None) -> bool:
+    role = (user_role or "MEMBER").strip().upper()
+    if role == "CHILD" and tool_name in _CHILD_BLOCKED_TOOLS:
+        return False
+    return True
+
+
 def get_enabled_tool_schemas(
     tool_configs: list[dict[str, Any]] | None = None,
+    user_role: str | None = None,
 ) -> list[dict[str, Any]]:
-    """Filter TOOL_SCHEMAS according to backend-injected tool_configs."""
+    """Filter TOOL_SCHEMAS according to backend-injected tool_configs and role sandbox."""
     if not tool_configs:
-        return list(TOOL_SCHEMAS)
+        return [
+            s for s in TOOL_SCHEMAS if is_tool_allowed_for_role(s["function"]["name"], user_role)
+        ]
     cfg_map = build_tool_config_map(tool_configs)
     return [
         schema
         for schema in TOOL_SCHEMAS
         if is_tool_enabled(schema["function"]["name"], cfg_map)
+        and is_tool_allowed_for_role(schema["function"]["name"], user_role)
     ]
 
 
@@ -988,6 +1010,16 @@ async def execute_tool(
             result_summary=f"工具已被禁用：{tool_name}",
         )
         return f"工具「{tool_name}」已被禁用，无法执行。", record, None, None
+
+    if req and not is_tool_allowed_for_role(tool_name, req.user_role):
+        record = ToolCallRecord(
+            tool_name=tool_name,
+            risk_level="SENSITIVE",
+            arguments=arguments,
+            status="REJECTED",
+            result_summary=f"角色 {req.user_role} 无权调用工具：{tool_name}",
+        )
+        return f"当前儿童/受限角色权限不允许调用「{tool_name}」。", record, None, None
 
     if tool_name == "request_sensitive_action" or effective_risk == "SENSITIVE":
         default_action_type = (

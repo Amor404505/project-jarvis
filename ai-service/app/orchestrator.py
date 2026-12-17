@@ -174,6 +174,8 @@ async def _build_dag_request_from_chat(req: ChatRequest) -> AgentRunDagRequest:
         tool_configs=list(req.tool_configs),
         scene_key=req.scene_key,
         route_reason=req.route_reason,
+        provider=req.provider,
+        model=req.model,
         provider_config=req.provider_config,
         fallback_provider_config=req.fallback_provider_config,
         memories=list(req.memories),
@@ -286,7 +288,7 @@ def _resolve_request_options(
     max_tokens = cfg.max_tokens if cfg is not None else None
     supports_tools = getattr(getattr(provider, "capabilities", None), "tools", True)
     if supports_tools:
-        enabled_tools = get_enabled_tool_schemas(req.tool_configs)
+        enabled_tools = get_enabled_tool_schemas(req.tool_configs, user_role=req.user_role)
         tools: list[dict[str, Any]] | None = enabled_tools or None
     else:
         tools = None

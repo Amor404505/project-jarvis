@@ -465,6 +465,8 @@ class AgentRunDagRequest(BaseModel):
     tool_configs: list[dict[str, Any]] = Field(default_factory=list)
     scene_key: Optional[str] = None
     route_reason: Optional[str] = None
+    provider: Optional[str] = None
+    model: Optional[str] = None
     provider_config: Optional[RuntimeProviderConfig] = None
     fallback_provider_config: Optional[RuntimeProviderConfig] = None
     role_model_configs: dict[str, RoleModelRouteConfig] = Field(default_factory=dict)

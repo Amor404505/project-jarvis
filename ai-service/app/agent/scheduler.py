@@ -62,6 +62,18 @@ ROLE_SYSTEM_PROMPTS: dict[str, str] = {
         "你是 Project JARVIS 的全局统筹协调器（COORDINATOR）。"
         "你的职责是汇总所有已完成步骤的输出与知识引用，形成结构清晰、准确客观的中文最终答复，并沉淀关键任务工作记忆。"
     ),
+    "SMART_HOME": (
+        "你是 Project JARVIS 的家庭智能中枢专职 Agent（SMART_HOME）。"
+        "你的职责是理解房间、设备状态、场景模式与能源消耗，安全调用智能家居工具；遇门锁或总闸等高危操作必须生成人工审批单。"
+    ),
+    "EDUCATION": (
+        "你是 Project JARVIS 的儿童教育辅导专职 Agent（EDUCATION）。"
+        "你的职责是根据年龄与年级进行启发式讲解，禁止直接给出完整作业答案，保持内容健康安全。"
+    ),
+    "FAMILY": (
+        "你是 Project JARVIS 的家庭生活管家专职 Agent（FAMILY）。"
+        "你的职责是协助管理家庭日程、提醒、待办与成员协作通知。"
+    ),
 }
 
 
@@ -177,6 +189,8 @@ def _resolve_step_model_plan(
         username=req.username,
         user_role=req.user_role,
         messages=[ChatMessage(role="user", content=req.goal or "dag-execution")],
+        provider=req.provider,
+        model=req.model,
         provider_config=req.provider_config,
         fallback_provider_config=(fallback_cfg if fallback_cfg is not None else req.fallback_provider_config),
         scene_key=policy_key,
@@ -294,7 +308,7 @@ def _filter_step_tools(
 ) -> list[dict[str, Any]] | None:
     if not _supports_tools(provider):
         return None
-    enabled = get_enabled_tool_schemas(req.tool_configs)
+    enabled = get_enabled_tool_schemas(req.tool_configs, user_role=req.user_role)
     # Already-approved step must not loop back into request_sensitive_action prompt triggers.
     if step.approved:
         enabled = [s for s in enabled if s["function"]["name"] != "request_sensitive_action"]
