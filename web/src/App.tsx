@@ -1,8 +1,9 @@
 import { useEffect, useRef, useState } from 'react'
-import { Bot, BookOpen, Box, Calendar, Cpu, Home, LogOut, MessageSquare } from 'lucide-react'
+import { Bot, BookOpen, Box, Calendar, Cpu, Home, LogOut, MessageSquare, Tablet } from 'lucide-react'
 import { api, getToken, setToken } from './api'
 import { AuthGate } from './components/AuthGate'
 import { ChatWorkflowPage, type TurnExtraData } from './pages/ChatWorkflowPage'
+import { ControlPanelPage } from './pages/ControlPanelPage'
 import { FamilyPage } from './pages/FamilyPage'
 import { Home3DPage } from './pages/Home3DPage'
 import { KnowledgePage } from './pages/KnowledgePage'
@@ -22,11 +23,12 @@ import type {
   UserInfo,
 } from './types'
 
-type ActiveView = 'chat' | 'smart-home' | 'home-3d' | 'family' | 'models' | 'knowledge'
+type ActiveView = 'chat' | 'smart-home' | 'control-panel' | 'home-3d' | 'family' | 'models' | 'knowledge'
 
 function parseViewFromHash(): ActiveView {
   const hash = window.location.hash.replace(/^#\/?/, '')
   if (hash === 'smart-home') return 'smart-home'
+  if (hash === 'control-panel') return 'control-panel'
   if (hash === 'home-3d') return 'home-3d'
   if (hash === 'family') return 'family'
   if (hash === 'models') return 'models'
@@ -177,6 +179,14 @@ export default function App() {
             </button>
             <button
               type="button"
+              className={`nav-tab ${activeView === 'control-panel' ? 'active' : ''}`}
+              onClick={() => navigateTo('control-panel')}
+            >
+              <Tablet size={15} />
+              <span>中控屏</span>
+            </button>
+            <button
+              type="button"
               className={`nav-tab ${activeView === 'home-3d' ? 'active' : ''}`}
               onClick={() => navigateTo('home-3d')}
             >
@@ -271,6 +281,16 @@ export default function App() {
               setPendingActions(await api.pendingActions())
             }}
             onOpen3D={() => navigateTo('home-3d')}
+          />
+        )}
+        {activeView === 'control-panel' && (
+          <ControlPanelPage
+            userRole={user.role}
+            pendingActions={pendingActions}
+            onPendingActionsChanged={async () => {
+              setPendingActions(await api.pendingActions())
+            }}
+            onOpenVoiceChat={() => navigateTo('chat')}
           />
         )}
         {activeView === 'home-3d' && (

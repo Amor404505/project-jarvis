@@ -3,14 +3,14 @@
 > L1 热启动文件。保持精简；历史细节见 [archive/TASKS_HISTORY_T001_T022.md](./archive/TASKS_HISTORY_T001_T022.md) 与 [archive/HANDOFF_ARCHIVE_T004_T022.md](./archive/HANDOFF_ARCHIVE_T004_T022.md)，产品全貌与重建路线图见 [../product/PRODUCT_ROADMAP.md](../product/PRODUCT_ROADMAP.md)。
 
 ## 1. 当前阶段与主线
-- **主里程碑**：**已完成 Pre-M3（`9fe7896`, `b1cb294`）与 M3（`34132ac`, `107bae1`, `01d6cb7`）；M4（AI 核心与家庭智能深化）开发、全套测试与 `#/family` Browser E2E 已通过，待独立 Verifier 验收与本地提交后进入 M5**。
-- **M4 核心交付与实测**：
-  - **AI Core 与多模型（`T-034`, `T-052`, `T-027`）**：Claude/Gemini/Grok Provider、XLSX/PPTX 解析、`LexicalCrossRerankProvider`、`/v1/rag/evaluate`、DAG `provider/model` 透传修复、领域专职角色与 `CHILD` 权限沙盒、`ModelBudgetService` 阈值熔断（`pytest` 71/71 PASS）。
-  - **家庭/教育/KB/家居/隐私视觉（`T-035`, `T-036`, `T-043`, `T-046`, `T-053`）**：`V20261217_03` 迁移、儿童教育与错题本、家庭日程与 `@Scheduled` 提醒、`#/family` 面板、KB 分类与 `/preview`、HA WebSocket 骨架、`InfraredDeviceAdapter`、模拟能源历史、摄像头宠物视觉显式授权（默认关闭）；`mvn test` PASS、`web build & test` 4/4 PASS、`#/family` E2E PASS（0 console error）。
-  - **冻结与阻塞保护**：`T-050` 维持 `DEFERRED`（`web/src/home3d/*` 与 `Home3DPage.tsx` 零改动）；`T-016` 真实小狗外观待用户照片；真实 HA/摄像头硬件待接入。
+- **主里程碑**：**已完成 Pre-M3、M3、M4（`7e38927`, `870e0c0`, `721245c`）；M5（`T-037`/`T-054` 移动端与 `T-047` `#/control-panel` 玄关中控屏）已完成开发与全套自动化/E2E 验证，待独立 Verifier 验收与本地 Commit 后进入 M6**。
+- **M5 核心交付与实测**：
+  - **统一设备会话（`server/`）**：`V20261217_04__m5_mobile_device_sessions.sql`、`POST /api/auth/refresh` Token 轮换与 `GET/DELETE /api/auth/sessions` 属主校验（`M5MobileSessionTests` PASS）。
+  - **移动端与玄关中控屏（`mobile/`, `T-037`, `T-054`, `T-047`）**：`mobile/`（手机 `<768px`/平板 `>=768px` 响应式布局、iOS 后台语音暂停与权限声明、Android Gradle/Manifest 工程骨架、Refresh 自动续签；原生 APK/IPA 构建受限于宿主缺少 Android SDK/Xcode 诚实标 `CODE_COMPLETE`）；`#/control-panel` 横屏大触控面板完成房间过滤、一键场景、设备 `{ power }` 真实翻转、模拟能源展示与触控锁定（Browser E2E 0 error PASS）。
+  - **冻结与阻塞保护**：`T-050` 维持 `DEFERRED`（`web/src/home3d/*` 与 `Home3DPage.tsx` 零改动）；`T-016` 真实小狗外观待用户照片；原生 APK/IPA 编译待 SDK/Xcode；`.env` 与用户 `.mp4`/`.txt` 未跟踪保护。
 
 ## 2. Git 与工作区基线
-- **主分支**：`master`（保留不改名）；当前 `HEAD`：`01d6cb7`（`01d6cb7de13da072bfa72a2340cbf9e561e52b30`，`feat(pet): complete desktop pet framework`）；阶段 0/1 共 5 个本地提交均已落盘且未执行 `push` / Release。
+- **主分支**：`master`（保留不改名）；当前 `HEAD`：`721245c`（`721245c31a112ad9bc1f83605ab5feb2a2066cf7`，`feat(smart-home): complete smart home integration`）；阶段 0/1/2 本地提交均已落盘且未执行 `push` / Release。
 - **工作区现状**：`T-024` 提交后基线 clean；当前工作区包含本轮全项目连续性审计与 `docs/product/`、`docs/context/`、`docs/TEAM_TASKS.md` 文档更新（待审阅，未执行 `git add`/`git commit`）。
 - **既有 Worktree**：保留历史 2 个 subagent worktree，未做清理，禁止擅自删除。
 - **提交门禁**：已获 `JARVIS-MASTER-AUTODEV-001` 一次性阶段提交授权（阶段测试+独立 Verifier PASS 后本地 `git commit`；**严禁自动 `git push`/`git tag`**；保持 `.env`、`docs/dfc26b2ceae0552fc1219cd8125d3d5e.mp4`、`docs/项目设计执行方案.txt` 未跟踪且不改动）。
