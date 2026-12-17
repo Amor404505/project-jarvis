@@ -18,9 +18,10 @@
 | 任务 ID | 所属里程碑 | 目标 | 逻辑负责人 | 依赖 | 允许改动范围 | 状态 | Verifier 结论 |
 | --- | --- | --- | --- | --- | --- | --- | --- |
 | T-001～T-022 | M1 / M2 / M2.5 前期 | 已验收并提交的历史任务全量记录（含 `T-013-P1/P2/P3`、`T-017`–`T-022`，已提交至 `ec78eda`） | Coordinator + 各执行/验收角色 | — | 已无损归档至 [TASKS_HISTORY_T001_T022.md](./context/archive/TASKS_HISTORY_T001_T022.md) | **已归档** | **见归档明细** |
-| T-014 | M2 语音（并入 `P-M3B`） | **预留编号（M2 Web 语音交互）**：前端麦克风采集、`@ricky0123/vad-web`、`tts_segment` MP3 分段播放与打断交互 | — | `T-013` | `web/` | **预留（未启动）** | — |
-| T-015 | M3 桌面端（`P-M3C`） | **预留编号（M3 Windows 桌面端基座）**：独立 Windows 桌面壳、Web 承载、悬浮窗、JARVIS 状态订阅与基础交互（**不因缺小狗照片阻塞**） | — | `M2` | 未来 `desktop/` | **预留（未启动，严禁覆盖）** | — |
-| T-016 | M3 桌面伙伴（`P-M3C`） | **预留编号（M3 桌面悬浮小狗伙伴）**：基于用户提供真实小狗照片的真实外观还原与动作素材定型（待照片后解锁） | — | `T-015` | 未来 `desktop/` | **预留（未启动，严禁覆盖）** | — |
+| T-014 | M3 语音交互 | Web 语音输入/播报/打断/连续对话、可替换双引擎（WS 全双工 + 浏览器原生）及 `/api/voice/status` + `download-voice-models.ps1` | `@frontend` + `@backend` + `@ai` + `@qa` | `T-013` | `web/`、`server/`、`ai-service/`、`deploy/` | **M3 已完成实测（待 Verifier 与提交）** | `web` build + test 4/4、`VoiceGatewayTests`、`Browser E2E` PASS（0 error） |
+| T-015 | M3 桌面端 | Windows 独立 Electron 桌面客户端（系统托盘、全局快捷键、开机自启、桌面通知、断网重连、自动更新接口、安装包 `Project JARVIS-0.3.0-win-x64.exe`） | `@desktop` + `@qa` | `M2` | `desktop/` | **M3 已完成实测（待 Verifier 与提交）** | `desktop` test 5/5、`--smoke-test` PASS、`dist:win` 生成 EXE |
+| T-051 | M3 桌面小狗框架 | 透明置顶右下角悬浮窗、拖拽记忆、趴/坐/站自然动作状态机、8 态 JARVIS 联动与换肤接口（禁止拟人/穿衣） | `@desktop` + `@qa` | `T-015` | `desktop/` | **`BASE_FRAMEWORK_DONE`（待照片后转 `T-016`）** | `desktop` test 5/5、`--smoke-test` 遍历 8 态 PASS |
+| T-016 | M3 桌面伙伴（待照片） | **预留编号（真实小狗形象还原）**：等待 Human Supervisor 提供真实小狗照片后替换 `desktop/assets/pet-skins/` | — | `T-051` + 真实照片 | `desktop/assets/` | **`BLOCKED`（等待用户真实小狗照片）** | — |
 | T-023 | M2.5 前端 | **批次 G：Web 统一工作流、多模型与知识库管理界面**（已提交至 `dee77b7`） | `@frontend` + `browser` + `@verifier` | `T-018, T-019, T-020, T-022` | `web/` | **已完成并提交（`dee77b7`）** | 独立 Verifier **GO**（`7 PASS / 0 FAIL`）；Browser E2E 全通 |
 | T-024 | M2.5 整体验收 | **批次 H：全链路集成回归、安全测试与总验收**（含敏感动作提示修复、`coordinator_summary` 成本归属修复、ADMIN 路由与 DAG 重试 Browser E2E，已提交至 `4469a16`） | Coordinator + `browser` + `@verifier` | `T-023` | `ai-service/`、`server/`、`web/`（已收口） | **已完成并提交（`4469a16`）** | `pytest` 62、`mvn test` 40、`tsc/build` PASS；Browser E2E & 独立 Verifier **GO** |
 | T-025 | 上下文治理 | 建设 `docs/context/` 热数据入口、无损归档 `T-001`–`T-022` 历史交接、瘦身 `TEAM_TASKS.md` 并保持轻量 `GEMINI.md` | Coordinator + `@verifier` | `ec78eda` | `docs/context/`、`docs/TEAM_TASKS.md`、`GEMINI.md` | **已完成（7b2a73e 追认 + 09c6e6f 收口）** | T-025/T-026 联合实质核验 11/11 PASS；路径 B 追认最终 **GO** |
@@ -63,6 +64,13 @@
 ### 2026-12-15｜T-024｜M2.5 全链路集成回归与收尾提交（已提交 `4469a16`）
 - **交付范围**：共提交 9 个文件（`ai-service/` 4 文件、`server/` 2 文件、`web/src/` 3 文件），完成敏感操作重复触发防护、DAG 步骤重试基数与 `max_retries` 预算修复、`PENDING`/`FAILED` 用量日志修正、`coordinator_summary` 真实模型与 `UNKNOWN` 成本归属修复，以及 ADMIN 路由与 DAG 重试真实 Browser E2E。
 - **验收证据**：`pytest` 62 passed、`mvn test` 40 passed、`tsc --noEmit` 与 `npm run build` 退出码 `0`、Browser E2E 全通、独立只读 `@verifier` 给出 **GO**。
+
+### 2026-12-17｜M3 里程碑完成（Web 语音交互 + Windows Electron 桌面端 + 小狗桌面宠物框架）
+- **交付范围**：
+  - `T-014` Web 语音交互：`ai-service/app/main.py`（`/v1/voice/status`）、`VoiceController.java`（`/api/voice/status`）、`deploy/download-voice-models.ps1`、`web/src/voice/{types.ts,voiceEngine.ts}`（`WsVoiceEngine` + `BrowserSpeechEngine` 可替换双引擎、连续对话、插话打断、暂停/继续/停止、设备选择、状态广播）、`VoiceControlBar.tsx`、`ChatWorkflowPage.tsx`；
+  - `T-015` Windows 桌面端：`desktop/`（Electron + TS 独立桌面应用，托盘、全局快捷键、开机自启、桌面通知、迷你悬浮窗、断网重连、自动更新预留、Windows NSIS/便携版安装包 `Project JARVIS-0.3.0-win-x64.exe`）；
+  - `T-051` 桌面小狗基础框架：`desktop/renderer/pet.*` + `desktop/src/petState.ts` + `desktop/assets/pet-skins/`（透明置顶右下角、拖拽、趴/坐/站自然动作、8 态 JARVIS 联动，严格非拟人/不穿衣，状态标 `BASE_FRAMEWORK_DONE`；`T-016` 维持 `BLOCKED` 等真实照片）。
+- **实测证据**：`mvn test` PASS、`pytest` 67/67 PASS、`web` build + test 4/4 PASS、`desktop` test 5/5 + Electron `--smoke-test` PASS（8 态）+ `dist:win` 生成 EXE、Browser E2E (`#/chat` 语音控制栏) PASS（0 console error）。
 
 ### 2026-12-17｜Pre-M3 收尾（`T-049` 安全加固与主控台账建立）
 - **交付范围**：

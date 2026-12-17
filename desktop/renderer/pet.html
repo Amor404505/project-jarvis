@@ -1,0 +1,49 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>JARVIS 桌面小狗伙伴</title>
+    <link rel="stylesheet" href="./pet.css" />
+  </head>
+  <body>
+    <div id="pet-stage" class="pet-stage posture-lying pet-anim-breathe" title="拖动移动位置 · 点击切换姿态 · 右键菜单">
+      <div id="pet-bubble" class="pet-bubble">自然待机</div>
+      <div id="pet-photo-wrap" class="pet-photo-wrap hidden">
+        <img id="pet-photo" alt="真实小狗形象" />
+      </div>
+      <svg id="pet-svg" viewBox="0 0 180 140" class="pet-svg" aria-label="自然写实小狗轮廓">
+        <!-- 地面柔影 -->
+        <ellipse cx="90" cy="122" rx="54" ry="9" fill="rgba(0,0,0,0.22)" />
+        <!-- 尾巴（自然摇动） -->
+        <g id="dog-tail" class="dog-tail">
+          <path d="M 134 92 Q 158 76 164 60" stroke="#a66b38" stroke-width="10" stroke-linecap="round" fill="none" />
+        </g>
+        <!-- 躯干（趴/坐/站随 CSS class 平滑变化） -->
+        <ellipse id="dog-body" class="dog-body" cx="92" cy="96" rx="44" ry="22" fill="#c98a4b" />
+        <ellipse id="dog-chest" cx="62" cy="98" rx="18" ry="15" fill="#e5be8d" />
+        <!-- 四肢自然轮廓（绝无衣服与拟人道具） -->
+        <rect id="leg-front-l" class="dog-leg" x="50" y="102" width="12" height="20" rx="6" fill="#b7793d" />
+        <rect id="leg-front-r" class="dog-leg" x="66" y="104" width="12" height="19" rx="6" fill="#c98a4b" />
+        <rect id="leg-back-l" class="dog-leg" x="114" y="102" width="13" height="20" rx="6" fill="#b7793d" />
+        <!-- 头部 -->
+        <g id="dog-head" class="dog-head">
+          <circle cx="52" cy="64" r="24" fill="#c98a4b" />
+          <!-- 自然垂耳/警觉耳 -->
+          <ellipse id="ear-left" class="dog-ear" cx="34" cy="60" rx="8" ry="16" transform="rotate(14 34 60)" fill="#8d5524" />
+          <ellipse id="ear-right" class="dog-ear" cx="68" cy="58" rx="8" ry="15" transform="rotate(-14 68 58)" fill="#8d5524" />
+          <!-- 吻部与鼻头 -->
+          <ellipse cx="51" cy="72" rx="13" ry="10" fill="#f1d5b1" />
+          <ellipse cx="51" cy="68" rx="5.5" ry="4" fill="#231914" />
+          <path d="M 46 75 Q 51 79 56 75" stroke="#4a3123" stroke-width="2" fill="none" stroke-linecap="round" />
+          <!-- 自然眼睛（含眨眼动画） -->
+          <circle id="eye-left" class="dog-eye" cx="42" cy="60" r="3.4" fill="#1f1610" />
+          <circle id="eye-right" class="dog-eye" cx="60" cy="60" r="3.4" fill="#1f1610" />
+          <circle cx="43" cy="59" r="1.1" fill="#ffffff" />
+          <circle cx="61" cy="59" r="1.1" fill="#ffffff" />
+        </g>
+      </svg>
+    </div>
+    <script src="./pet.js"></script>
+  </body>
+</html>

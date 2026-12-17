@@ -1,0 +1,12 @@
+{
+  "skinId": "neutral-realistic-dog-base",
+  "name": "自然写实幼犬基础框架（等待真实小狗照片替换）",
+  "frameworkStatus": "BASE_FRAMEWORK_DONE",
+  "realisticNonAnthropomorphic": true,
+  "clothesAllowed": false,
+  "coatColor": "#c98a4b",
+  "earColor": "#8d5524",
+  "muzzleColor": "#f1d5b1",
+  "eyeColor": "#1f1610",
+  "assets": {}
+}

@@ -10,7 +10,7 @@
 | 阶段 | 任务编号 | Commit SHA（完整） | Commit Message | 修改范围摘要 | 测试与 Verifier 结论 |
 |---|---|---|---|---|---|
 | 基线 | `T-024` | `4469a165b4ecdc8be65c4b497e9435ede3dfa9bd` | `feat(jarvis): complete T-024 integration regression` | M2.5 回归收口 | 历史基线已验收 **GO** |
-| **阶段 0（Pre-M3）** | `T-029`–`T-032`, `T-039`–`T-041`, `T-049` | *待阶段 0 验收后填入* | `docs(plan): establish P0-P3 baseline and master auto-dev roadmap`<br/>`fix(smart-home): complete P2/P3 baseline and T-049 security remediation` | 文档台账 + P2/P3 底座 + `T-049` 全栈加固 | `mvn test` 51 PASS、`pytest` 67 PASS、`web build` PASS、Browser E2E & Verifier 待填 |
+| **阶段 0（Pre-M3）** | `T-029`–`T-032`, `T-039`–`T-041`, `T-049` | `9fe78963cc5e0b9d5a51d30b5caa53735b5214fb`<br/>`b1cb294ddc2e66cc35971bef3f26cddb7109b3f3` | `docs(plan): establish P0-P3 baseline and master auto-dev roadmap`<br/>`fix(smart-home): complete P2/P3 baseline and T-049 security remediation` | 文档台账 + P2/P3 底座 + `T-049` 全栈加固 | `mvn test` 51/51 PASS、`pytest` 67/67 PASS、`web build` PASS、Browser E2E PASS（0 error）、Verifier **GO** |
 | **阶段 1（M3）** | `T-014`, `T-013-P3`, `T-015`, `T-051` | *待执行* | `feat(voice): ...` / `feat(desktop): ...` / `feat(pet): ...` | Web 语音 + Electron 桌面端 + 小狗基础框架 | 待执行 |
 | **阶段 2（M4）** | `T-034`, `T-027`, `T-052`, `T-035`, `T-036`, `T-043`, `T-046`, `T-053` | *待执行* | `feat(agent): ...` / `feat(ai): ...` / `feat(smart-home): ...` | AI 核心与家庭智能深化 | 待执行 |
 | **阶段 3（M5）** | `T-037`, `T-054`, `T-047` | *待执行* | `feat(android): ...` / `feat(ios): ...` / `feat(tablet): ...` | 移动端与玄关中控屏 | 待执行 |

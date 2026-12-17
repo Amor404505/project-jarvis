@@ -1,0 +1,140 @@
+* {
+  box-sizing: border-box;
+  user-select: none;
+}
+
+html,
+body {
+  margin: 0;
+  padding: 0;
+  width: 100%;
+  height: 100%;
+  background: transparent;
+  overflow: hidden;
+  font-family: 'Segoe UI', 'Microsoft YaHei', sans-serif;
+}
+
+.pet-stage {
+  position: relative;
+  width: 184px;
+  height: 184px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: flex-end;
+  padding-bottom: 6px;
+  cursor: grab;
+}
+
+.pet-stage:active {
+  cursor: grabbing;
+}
+
+.pet-bubble {
+  position: absolute;
+  top: 6px;
+  padding: 3px 10px;
+  border-radius: 999px;
+  background: rgba(15, 23, 42, 0.85);
+  border: 1px solid rgba(96, 165, 250, 0.45);
+  color: #e2e8f0;
+  font-size: 11px;
+  white-space: nowrap;
+  pointer-events: none;
+  opacity: 0.9;
+}
+
+.pet-svg {
+  width: 164px;
+  height: 132px;
+  transition: transform 0.25s ease;
+}
+
+.pet-photo-wrap.hidden {
+  display: none;
+}
+
+.pet-photo-wrap img {
+  width: 148px;
+  height: 132px;
+  object-fit: contain;
+}
+
+/* 姿态变换：趴 / 坐 / 站 */
+.posture-lying .pet-svg {
+  transform: translateY(8px) scaleY(0.92);
+}
+
+.posture-sitting .pet-svg {
+  transform: translateY(0) scaleY(1.0);
+}
+
+.posture-standing .pet-svg {
+  transform: translateY(-6px) scaleY(1.06);
+}
+
+/* 自然待机呼吸 & 状态微动作 */
+@keyframes dog-breathe {
+  0%, 100% { transform: scaleY(1); }
+  50% { transform: scaleY(1.025); }
+}
+
+@keyframes dog-tail-wag {
+  0%, 100% { transform: rotate(-6deg); }
+  50% { transform: rotate(12deg); }
+}
+
+@keyframes dog-head-tilt {
+  0%, 100% { transform: rotate(0deg); }
+  50% { transform: rotate(-5deg); }
+}
+
+@keyframes dog-happy-hop {
+  0%, 100% { transform: translateY(0); }
+  50% { transform: translateY(-5px); }
+}
+
+.dog-tail {
+  transform-origin: 134px 92px;
+  animation: dog-tail-wag 2.2s ease-in-out infinite;
+}
+
+.tail-happy .dog-tail {
+  animation-duration: 0.45s;
+}
+
+.tail-normal .dog-tail {
+  animation-duration: 1.1s;
+}
+
+.tail-still .dog-tail {
+  animation: none;
+}
+
+.dog-body {
+  transform-origin: 92px 110px;
+  animation: dog-breathe 3.2s ease-in-out infinite;
+}
+
+.pet-anim-wait .dog-head,
+.pet-anim-attentive .dog-head {
+  transform-origin: 52px 72px;
+  animation: dog-head-tilt 2.4s ease-in-out infinite;
+}
+
+.pet-anim-happy .pet-svg {
+  animation: dog-happy-hop 0.55s ease-in-out 4;
+}
+
+.pet-anim-rest .dog-eye {
+  transform-origin: center;
+  transform: scaleY(0.18);
+}
+
+.ear-alert #ear-left {
+  transform: rotate(24deg) translateY(-3px);
+}
+
+.ear-alert #ear-right {
+  transform: rotate(-24deg) translateY(-3px);
+}
