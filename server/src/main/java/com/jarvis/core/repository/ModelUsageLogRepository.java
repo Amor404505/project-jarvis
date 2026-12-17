@@ -13,6 +13,9 @@ public interface ModelUsageLogRepository extends JpaRepository<ModelUsageLogEnti
     @Query("SELECT COALESCE(SUM(m.totalTokens), 0) FROM ModelUsageLogEntity m WHERE m.createdAt >= :since")
     Long sumTotalTokensSince(@Param("since") Instant since);
 
+    @Query("SELECT COALESCE(SUM(m.totalTokens), 0) FROM ModelUsageLogEntity m, AppUser u WHERE u.id = m.userId AND u.familyId = :familyId AND m.createdAt >= :since")
+    Long sumFamilyTotalTokensSince(@Param("familyId") Long familyId, @Param("since") Instant since);
+
     @Query("SELECT COALESCE(SUM(m.totalTokens), 0) FROM ModelUsageLogEntity m WHERE m.userId = :userId AND m.createdAt >= :since")
     Long sumUserTotalTokensSince(@Param("userId") Long userId, @Param("since") Instant since);
 

@@ -67,8 +67,8 @@ public class ModelBudgetService {
                 .orElseGet(ModelBudgetPolicyEntity::new);
         Instant startOfDay = LocalDate.now(ZoneId.systemDefault()).atStartOfDay(ZoneId.systemDefault()).toInstant();
         Instant startOfMonth = LocalDate.now(ZoneId.systemDefault()).withDayOfMonth(1).atStartOfDay(ZoneId.systemDefault()).toInstant();
-        Long dailyRaw = usageLogRepository.sumTotalTokensSince(startOfDay);
-        Long monthlyRaw = usageLogRepository.sumTotalTokensSince(startOfMonth);
+        Long dailyRaw = usageLogRepository.sumFamilyTotalTokensSince(familyId, startOfDay);
+        Long monthlyRaw = usageLogRepository.sumFamilyTotalTokensSince(familyId, startOfMonth);
         long dailyUsed = dailyRaw != null ? dailyRaw : 0L;
         long monthlyUsed = monthlyRaw != null ? monthlyRaw : 0L;
         double dailyCost = round4((dailyUsed / 1000.0) * EST_RMB_PER_1K_TOKENS);
