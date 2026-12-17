@@ -4,11 +4,13 @@ import io
 from pathlib import Path
 import re
 from typing import Any
+import xml.etree.ElementTree as ET
+import zipfile
 
 from app.config import settings
 from app.models.schemas import RagParseChunkResponse, RagParsedChunk
 
-ALLOWED_EXTENSIONS = frozenset({".txt", ".md", ".pdf", ".docx"})
+ALLOWED_EXTENSIONS = frozenset({".txt", ".md", ".pdf", ".docx", ".xlsx", ".pptx"})
 _TEXT_ENCODINGS = ("utf-8-sig", "utf-8", "gb18030")
 _SENTENCE_SPLIT_RE = re.compile(r"(?<=[。！？；.!?;])\s*")
 
@@ -129,6 +131,94 @@ def _extract_docx_file(data: bytes) -> list[tuple[int | None, str]]:
     return [(None, full_text)]
 
 
+def _extract_xlsx_file(data: bytes) -> list[tuple[int | None, str]]:
+    try:
+        zf = zipfile.ZipFile(io.BytesIO(data))
+    except zipfile.BadZipFile as exc:
+        raise ValueError(f"XLSX 文件已损坏或格式无效：{exc}") from exc
+
+    with zf:
+        shared_strings: list[str] = []
+        if "xl/sharedStrings.xml" in zf.namelist():
+            ss_root = ET.fromstring(zf.read("xl/sharedStrings.xml"))
+            for si in ss_root.iter():
+                if si.tag.endswith("}si") or si.tag == "si":
+                    parts = [t.text or "" for t in si.iter() if t.tag.endswith("}t") or t.tag == "t"]
+                    shared_strings.append("".join(parts))
+
+        sheet_names = sorted(
+            n for n in zf.namelist() if n.startswith("xl/worksheets/sheet") and n.endswith(".xml")
+        )
+        if not sheet_names:
+            raise ValueError("XLSX 文件未包含任何工作表")
+
+        pages: list[tuple[int | None, str]] = []
+        for idx, sheet_name in enumerate(sheet_names, start=1):
+            root = ET.fromstring(zf.read(sheet_name))
+            rows_text: list[str] = []
+            for row in root.iter():
+                if not (row.tag.endswith("}row") or row.tag == "row"):
+                    continue
+                cells: list[str] = []
+                for c in row:
+                    if not (c.tag.endswith("}c") or c.tag == "c"):
+                        continue
+                    cell_type = c.attrib.get("t", "")
+                    val = ""
+                    if cell_type == "inlineStr":
+                        val = "".join(t.text or "" for t in c.iter() if t.tag.endswith("}t") or t.tag == "t")
+                    else:
+                        v_el = next((ch for ch in c if ch.tag.endswith("}v") or ch.tag == "v"), None)
+                        if v_el is not None and v_el.text is not None:
+                            raw_v = v_el.text.strip()
+                            if cell_type == "s":
+                                try:
+                                    val = shared_strings[int(raw_v)]
+                                except (ValueError, IndexError):
+                                    val = raw_v
+                            else:
+                                val = raw_v
+                    if val.strip():
+                        cells.append(val.strip())
+                if cells:
+                    rows_text.append(" | ".join(cells))
+            if rows_text:
+                pages.append((idx, "\n".join(rows_text)))
+
+        if not pages:
+            raise ValueError("XLSX 文档内容为空，无法解析")
+        return pages
+
+
+def _extract_pptx_file(data: bytes) -> list[tuple[int | None, str]]:
+    try:
+        zf = zipfile.ZipFile(io.BytesIO(data))
+    except zipfile.BadZipFile as exc:
+        raise ValueError(f"PPTX 文件已损坏或格式无效：{exc}") from exc
+
+    with zf:
+        slide_names = sorted(
+            n for n in zf.namelist() if n.startswith("ppt/slides/slide") and n.endswith(".xml")
+        )
+        if not slide_names:
+            raise ValueError("PPTX 文件未包含任何幻灯片")
+
+        pages: list[tuple[int | None, str]] = []
+        for idx, slide_name in enumerate(slide_names, start=1):
+            root = ET.fromstring(zf.read(slide_name))
+            texts = [
+                el.text.strip()
+                for el in root.iter()
+                if (el.tag.endswith("}t") or el.tag == "t") and el.text and el.text.strip()
+            ]
+            if texts:
+                pages.append((idx, "\n".join(texts)))
+
+        if not pages:
+            raise ValueError("PPTX 文档内容为空，无法解析")
+        return pages
+
+
 def _split_long_unit(text: str, max_len: int) -> list[str]:
     pieces: list[str] = []
     remaining = text.strip()
@@ -229,7 +319,7 @@ def parse_and_chunk_document(
     file_ext = Path(clean_name).suffix.lower()
     if file_ext not in ALLOWED_EXTENSIONS:
         raise ValueError(
-            f"不支持的文件类型：{file_ext or '无扩展名'}，仅支持 .txt、.md、.pdf、.docx"
+            f"不支持的文件类型：{file_ext or '无扩展名'}，仅支持 .txt、.md、.pdf、.docx、.xlsx、.pptx"
         )
 
     effective_chunk_size = (
@@ -250,6 +340,10 @@ def parse_and_chunk_document(
         page_segments = _extract_text_file(data)
     elif file_ext == ".pdf":
         page_segments = _extract_pdf_file(data)
+    elif file_ext == ".xlsx":
+        page_segments = _extract_xlsx_file(data)
+    elif file_ext == ".pptx":
+        page_segments = _extract_pptx_file(data)
     else:
         page_segments = _extract_docx_file(data)
 

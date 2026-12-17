@@ -42,6 +42,8 @@ from app.orchestrator import (
 )
 from app.providers.router import model_router
 from app.rag import parse_and_chunk_document, rag_store, wrap_untrusted_knowledge_context
+from app.rag.rerank import evaluate_retrieval_metrics
+from app.vision.pet_vision import analyze_pet_camera_frame
 from app.voice.router import voice_router
 
 app = FastAPI(
@@ -215,6 +217,32 @@ async def rag_search(
         raise HTTPException(status_code=400, detail=str(exc)) from exc
     except Exception as exc:
         raise HTTPException(status_code=502, detail=f"知识库混合检索失败：{exc}") from exc
+
+
+@app.post("/v1/rag/evaluate")
+async def rag_evaluate(
+    payload: dict[str, Any],
+    x_internal_token: str | None = Header(default=None),
+) -> dict[str, Any]:
+    _verify_internal_token(x_internal_token)
+    retrieved = [int(x) for x in (payload.get("retrieved_doc_ids") or [])]
+    relevant = [int(x) for x in (payload.get("relevant_doc_ids") or [])]
+    k = int(payload.get("k") or 5)
+    return evaluate_retrieval_metrics(retrieved, relevant, k=k)
+
+
+@app.post("/v1/vision/pet/analyze")
+async def vision_pet_analyze(
+    payload: dict[str, Any],
+    x_internal_token: str | None = Header(default=None),
+) -> dict[str, Any]:
+    _verify_internal_token(x_internal_token)
+    return analyze_pet_camera_frame(
+        device_key=str(payload.get("device_key") or "living_cam"),
+        authorized=bool(payload.get("authorized", False)),
+        privacy_mode=bool(payload.get("privacy_mode", True)),
+        frame_hint=payload.get("frame_hint"),
+    )
 
 
 @app.post("/v1/agent/intent", response_model=AgentIntentResponse)

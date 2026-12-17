@@ -28,6 +28,18 @@ class Settings(BaseSettings):
     ollama_base_url: str = "http://127.0.0.1:11434"
     ollama_model: str = "qwen2.5:7b"
 
+    claude_api_key: str = ""
+    claude_base_url: str = "https://api.anthropic.com"
+    claude_model: str = "claude-3-5-sonnet-20241022"
+
+    gemini_api_key: str = ""
+    gemini_base_url: str = "https://generativelanguage.googleapis.com/v1beta"
+    gemini_model: str = "gemini-2.0-flash"
+
+    grok_api_key: str = ""
+    grok_base_url: str = "https://api.x.ai/v1"
+    grok_model: str = "grok-2-latest"
+
     tavily_api_key: str = ""
 
     # Voice settings (M2 Route B defaults; isolated & optional)

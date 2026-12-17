@@ -39,7 +39,7 @@ import java.util.stream.Stream;
 public class KnowledgeService {
 
     private static final long MAX_FILE_SIZE_BYTES = 20L * 1024 * 1024;
-    private static final Set<String> ALLOWED_EXTENSIONS = Set.of("txt", "md", "pdf", "docx");
+    private static final Set<String> ALLOWED_EXTENSIONS = Set.of("txt", "md", "pdf", "docx", "xlsx", "pptx");
     private static final Set<String> ALLOWED_SCOPES = Set.of("PERSONAL", "PROJECT", "FAMILY");
     private static final Set<String> ALLOWED_EMBEDDING_PROVIDERS = Set.of("local_hybrid", "openai_compat");
     private static final int MAX_ERROR_MESSAGE_LEN = 500;
@@ -727,6 +727,62 @@ public class KnowledgeService {
                 doc.getErrorMessage(),
                 doc.getCreatedAt(),
                 doc.getUpdatedAt()
+        );
+    }
+
+    @Transactional(readOnly = true)
+    public Map<String, Object> previewDocument(UserPrincipal user, Long docId) {
+        KnowledgeDocumentEntity doc = knowledgeDocumentRepository.findById(docId)
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "文档不存在"));
+        loadOwnedKbOrThrow(user.userId(), doc.getKbId());
+        List<KnowledgeChunkEntity> chunks = knowledgeChunkRepository.findByDocIdOrderByChunkIndexAsc(docId);
+        List<Map<String, Object>> previewChunks = chunks.stream()
+                .limit(20)
+                .map(c -> Map.<String, Object>of(
+                        "chunkIndex", c.getChunkIndex(),
+                        "content", c.getContent(),
+                        "charLen", c.getCharLen()
+                ))
+                .toList();
+        Map<String, Object> res = new LinkedHashMap<>();
+        res.put("docId", doc.getId());
+        res.put("kbId", doc.getKbId());
+        res.put("filename", doc.getFilename());
+        res.put("fileExt", doc.getFileExt());
+        res.put("category", doc.getCategory());
+        res.put("tagsJson", doc.getTagsJson());
+        res.put("chunkCount", doc.getChunkCount());
+        res.put("previewChunks", previewChunks);
+        return res;
+    }
+
+    @Transactional
+    public Map<String, Object> updateDocumentMeta(
+            UserPrincipal user,
+            Long docId,
+            String category,
+            List<String> tags
+    ) {
+        KnowledgeDocumentEntity doc = knowledgeDocumentRepository.findById(docId)
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "文档不存在"));
+        loadOwnedKbOrThrow(user.userId(), doc.getKbId());
+        if (category != null && !category.isBlank()) {
+            doc.setCategory(category.trim());
+        }
+        if (tags != null) {
+            try {
+                doc.setTagsJson(objectMapper.writeValueAsString(tags));
+            } catch (JsonProcessingException ignored) {
+                doc.setTagsJson("[]");
+            }
+        }
+        doc = knowledgeDocumentRepository.save(doc);
+        auditService.record(user.userId(), user.username(), "KB_DOC_META_UPDATE", "LOW",
+                doc.getFilename() + " -> category=" + doc.getCategory());
+        return Map.of(
+                "docId", doc.getId(),
+                "category", doc.getCategory(),
+                "tagsJson", doc.getTagsJson()
         );
     }
 

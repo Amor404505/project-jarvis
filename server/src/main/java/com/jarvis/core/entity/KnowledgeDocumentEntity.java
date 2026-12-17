@@ -42,6 +42,12 @@ public class KnowledgeDocumentEntity {
     @Column(name = "status", nullable = false, length = 24)
     private String status = "UPLOADED";
 
+    @Column(name = "category", nullable = false, length = 64)
+    private String category = "general";
+
+    @Column(name = "tags_json", nullable = false, length = 500)
+    private String tagsJson = "[]";
+
     @Column(name = "chunk_count", nullable = false)
     private int chunkCount = 0;
 
@@ -90,6 +96,10 @@ public class KnowledgeDocumentEntity {
     public void setSha256(String sha256) { this.sha256 = sha256; }
     public String getStatus() { return status; }
     public void setStatus(String status) { this.status = status; }
+    public String getCategory() { return category != null ? category : "general"; }
+    public void setCategory(String category) { this.category = (category != null && !category.isBlank()) ? category.trim() : "general"; }
+    public String getTagsJson() { return tagsJson != null ? tagsJson : "[]"; }
+    public void setTagsJson(String tagsJson) { this.tagsJson = (tagsJson != null && !tagsJson.isBlank()) ? tagsJson : "[]"; }
     public int getChunkCount() { return chunkCount; }
     public void setChunkCount(int chunkCount) { this.chunkCount = chunkCount; }
     public String getErrorMessage() { return errorMessage; }

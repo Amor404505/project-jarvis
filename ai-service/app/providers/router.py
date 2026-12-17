@@ -5,7 +5,9 @@ from app.models.schemas import (
     ProviderInfo,
     RuntimeProviderConfig,
 )
+from app.providers.anthropic_provider import AnthropicProvider
 from app.providers.base import ModelProvider
+from app.providers.gemini_provider import GeminiProvider
 from app.providers.mock_provider import MockProvider
 from app.providers.openai_compat import OpenAICompatProvider
 
@@ -72,11 +74,39 @@ class ModelRouter:
                     max_context_tokens=32768,
                 ),
             ),
+            "claude": AnthropicProvider(
+                name="claude",
+                api_key=settings.claude_api_key,
+                base_url=settings.claude_base_url,
+                default_model=settings.claude_model,
+            ),
+            "gemini": GeminiProvider(
+                name="gemini",
+                api_key=settings.gemini_api_key,
+                base_url=settings.gemini_base_url,
+                default_model=settings.gemini_model,
+            ),
+            "grok": OpenAICompatProvider(
+                name="grok",
+                api_key=settings.grok_api_key,
+                base_url=settings.grok_base_url,
+                default_model=settings.grok_model,
+                capabilities=ModelCapabilities(
+                    streaming=True,
+                    tools=True,
+                    vision=True,
+                    json_mode=True,
+                    max_context_tokens=131072,
+                ),
+            ),
             "mock": MockProvider(),
         }
         self._priorities: dict[str, int] = {
             "deepseek": 10,
             "openai": 20,
+            "claude": 25,
+            "gemini": 26,
+            "grok": 28,
             "ollama": 30,
             "mock": 100,
         }
@@ -115,6 +145,29 @@ class ModelRouter:
         require_api_key = cfg.require_api_key
         api_key = (cfg.api_key or "").strip()
         resolved_retries = 1 if max_retries is None else max(0, min(2, int(max_retries)))
+
+        if code in {"claude", "anthropic"}:
+            return AnthropicProvider(
+                name=code,
+                api_key=api_key,
+                base_url=base_url or settings.claude_base_url,
+                default_model=cfg.model_name or settings.claude_model,
+                temperature=cfg.temperature,
+                max_tokens=cfg.max_tokens,
+                max_retries=resolved_retries,
+                capabilities=cfg.capabilities,
+            )
+        if code in {"gemini", "google"}:
+            return GeminiProvider(
+                name=code,
+                api_key=api_key,
+                base_url=base_url or settings.gemini_base_url,
+                default_model=cfg.model_name or settings.gemini_model,
+                temperature=cfg.temperature,
+                max_tokens=cfg.max_tokens,
+                max_retries=resolved_retries,
+                capabilities=cfg.capabilities,
+            )
 
         if code == "ollama":
             if base_url and not base_url.endswith("/v1"):

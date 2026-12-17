@@ -5,9 +5,16 @@ import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 
+import java.time.Instant;
 import java.util.List;
 
 public interface ModelUsageLogRepository extends JpaRepository<ModelUsageLogEntity, Long> {
+
+    @Query("SELECT COALESCE(SUM(m.totalTokens), 0) FROM ModelUsageLogEntity m WHERE m.createdAt >= :since")
+    Long sumTotalTokensSince(@Param("since") Instant since);
+
+    @Query("SELECT COALESCE(SUM(m.totalTokens), 0) FROM ModelUsageLogEntity m WHERE m.userId = :userId AND m.createdAt >= :since")
+    Long sumUserTotalTokensSince(@Param("userId") Long userId, @Param("since") Instant since);
 
     List<ModelUsageLogEntity> findTop50ByUserIdOrderByCreatedAtDescIdDesc(Long userId);
 

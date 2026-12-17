@@ -90,4 +90,26 @@ public class KnowledgeController {
     ) {
         return knowledgeService.searchKnowledgeBase(user, id, req);
     }
+
+    @GetMapping("/documents/{docId}/preview")
+    public Map<String, Object> previewDocument(
+            @AuthenticationPrincipal UserPrincipal user,
+            @PathVariable Long docId
+    ) {
+        return knowledgeService.previewDocument(user, docId);
+    }
+
+    @PatchMapping("/documents/{docId}/meta")
+    public Map<String, Object> updateDocumentMeta(
+            @AuthenticationPrincipal UserPrincipal user,
+            @PathVariable Long docId,
+            @RequestBody Map<String, Object> body
+    ) {
+        String category = body.get("category") != null ? String.valueOf(body.get("category")) : null;
+        @SuppressWarnings("unchecked")
+        List<String> tags = body.get("tags") instanceof List<?> list
+                ? list.stream().map(String::valueOf).toList()
+                : null;
+        return knowledgeService.updateDocumentMeta(user, docId, category, tags);
+    }
 }

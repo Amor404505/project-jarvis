@@ -109,6 +109,26 @@ public class AiClientService {
         return fallback;
     }
 
+    public Map<String, Object> analyzePetVision(Map<String, Object> payload) {
+        try {
+            String json = objectMapper.writeValueAsString(payload);
+            HttpRequest req = baseRequest("/v1/vision/pet/analyze", Duration.ofSeconds(10))
+                    .POST(HttpRequest.BodyPublishers.ofString(json))
+                    .build();
+            HttpResponse<String> resp = httpClient.send(req, HttpResponse.BodyHandlers.ofString());
+            if (resp.statusCode() >= 200 && resp.statusCode() < 300) {
+                return objectMapper.readValue(resp.body(), new TypeReference<>() {});
+            }
+        } catch (Exception ignored) {
+            // fallback
+        }
+        return Map.of(
+                "ok", false,
+                "status", "UNAVAILABLE",
+                "message", "宠物视觉分析服务暂不可用"
+        );
+    }
+
     public AiChatResponse chat(Map<String, Object> payload) throws Exception {
         String json = objectMapper.writeValueAsString(payload);
         HttpRequest req = baseRequest("/v1/chat")

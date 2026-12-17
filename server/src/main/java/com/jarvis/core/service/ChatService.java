@@ -74,6 +74,13 @@ public class ChatService {
         this.smartHomeService = smartHomeService;
     }
 
+    private ModelBudgetService modelBudgetService;
+
+    @Autowired(required = false)
+    public void setModelBudgetService(ModelBudgetService modelBudgetService) {
+        this.modelBudgetService = modelBudgetService;
+    }
+
     public ChatService(
             ConversationRepository conversationRepository,
             ChatMessageRepository messageRepository,
@@ -426,7 +433,12 @@ public class ChatService {
         String routeReason = "";
         payload.put("scene_key", effectiveSceneKey);
 
-        if (modelRoutingService != null) {
+        boolean budgetFallback = modelBudgetService != null && modelBudgetService.checkBeforeModelCall(user);
+        if (budgetFallback) {
+            payload.put("provider", "mock");
+            payload.put("model", "jarvis-mock-v1");
+            payload.put("route_reason", "预算超限自动降级保护");
+        } else if (modelRoutingService != null) {
             ResolvedRoute route = modelRoutingService.resolveSceneRoute(
                     user.userId(),
                     req.providerConfigId(),

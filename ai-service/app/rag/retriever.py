@@ -19,6 +19,7 @@ from app.models.schemas import (
     RagSearchRequest,
 )
 from app.rag.embeddings import build_embedding_provider
+from app.rag.rerank import default_reranker
 
 _COLLECTION_PREFIX = "jarvis_rag_d"
 _WORD_RE = re.compile(r"[a-z0-9_]+")
@@ -441,10 +442,10 @@ class QdrantHybridStore:
             )
 
         scored_candidates.sort(key=lambda item: (-item[0], item[1], item[2], item[3]))
-        top_candidates = scored_candidates[: req.top_k]
+        rerank_pool = scored_candidates[: max(req.top_k * 2, req.top_k)]
 
         citations: list[RagCitation] = []
-        for fused_score, kb_id_val, doc_id_val, chunk_idx_val, payload in top_candidates:
+        for fused_score, kb_id_val, doc_id_val, chunk_idx_val, payload in rerank_pool:
             resolved_kb_name = (
                 req.kb_names.get(kb_id_val)
                 or req.kb_names.get(str(kb_id_val))
@@ -461,7 +462,7 @@ class QdrantHybridStore:
                     snippet=str(payload.get("content") or ""),
                 )
             )
-        return citations
+        return default_reranker.rerank(req.query, citations, req.top_k)
 
 
 rag_store = QdrantHybridStore()
