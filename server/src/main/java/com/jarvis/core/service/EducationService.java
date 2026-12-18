@@ -1,12 +1,16 @@
 package com.jarvis.core.service;
 
+import com.jarvis.core.entity.EduChatMessageEntity;
 import com.jarvis.core.entity.EduExerciseEntity;
 import com.jarvis.core.entity.EduMistakeEntity;
 import com.jarvis.core.entity.EduProfileEntity;
+import com.jarvis.core.repository.EduChatMessageRepository;
 import com.jarvis.core.repository.EduExerciseRepository;
 import com.jarvis.core.repository.EduMistakeRepository;
 import com.jarvis.core.repository.EduProfileRepository;
 import com.jarvis.core.security.UserPrincipal;
+import com.jarvis.core.service.EduCurriculumCatalog.KnowledgeCardView;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -30,6 +34,9 @@ public class EducationService {
     private final EduExerciseRepository exerciseRepository;
     private final EduMistakeRepository mistakeRepository;
     private final AuditService auditService;
+    private EduChatMessageRepository chatMessageRepository;
+    private AiClientService aiClientService;
+    private ModelRoutingService modelRoutingService;
 
     public EducationService(
             EduProfileRepository profileRepository,
@@ -43,9 +50,28 @@ public class EducationService {
         this.auditService = auditService;
     }
 
-    public record ProfileCreateRequest(String childName, Integer ageYears, String gradeLevel, Integer dailyLimitMinutes) {}
+    @Autowired(required = false)
+    public void setChatMessageRepository(EduChatMessageRepository chatMessageRepository) {
+        this.chatMessageRepository = chatMessageRepository;
+    }
+
+    @Autowired(required = false)
+    public void setAiClientService(AiClientService aiClientService) {
+        this.aiClientService = aiClientService;
+    }
+
+    @Autowired(required = false)
+    public void setModelRoutingService(ModelRoutingService modelRoutingService) {
+        this.modelRoutingService = modelRoutingService;
+    }
+
+    public record ProfileCreateRequest(String childName, Integer ageYears, String gradeLevel, String semester, Integer dailyLimitMinutes) {}
+    public record ProfileUpdateRequest(String childName, Integer ageYears, String gradeLevel, String semester, Integer dailyLimitMinutes) {}
     public record GenerateExerciseRequest(Long profileId, String subject, String topic) {}
     public record SubmitAnswerRequest(String answer, Integer spentMinutes) {}
+    public record KnowledgeCardCheckRequest(Long profileId, String cardKey, String answer, Boolean completedTry) {}
+    public record PetInteractRequest(Long profileId, String action) {}
+    public record EduQaRequest(Long profileId, String question) {}
 
     public record ExercisePublicView(
             Long id,
@@ -79,11 +105,255 @@ public class EducationService {
         p.setChildName(name);
         p.setAgeYears(req.ageYears() != null ? Math.max(4, Math.min(18, req.ageYears())) : 8);
         p.setGradeLevel(req.gradeLevel() != null && !req.gradeLevel().isBlank() ? req.gradeLevel().trim() : "三年级");
+        p.setSemester(EduCurriculumCatalog.normalizeSemester(req.semester()));
         p.setDailyLimitMinutes(req.dailyLimitMinutes() != null ? Math.max(10, Math.min(180, req.dailyLimitMinutes())) : 45);
         p.setSafeModeEnforced(true);
         p = profileRepository.save(p);
-        auditService.record(user.userId(), user.username(), "EDU_PROFILE_CREATE", "LOW", p.getChildName() + " (" + p.getGradeLevel() + ")");
+        auditService.record(user.userId(), user.username(), "EDU_PROFILE_CREATE", "LOW",
+                p.getChildName() + " (" + p.getGradeLevel() + " " + EduCurriculumCatalog.semesterLabel(p.getSemester()) + ")");
         return p;
+    }
+
+    @Transactional
+    public EduProfileEntity updateProfile(UserPrincipal user, Long profileId, ProfileUpdateRequest req) {
+        EduProfileEntity p = profileRepository.findById(profileId)
+                .filter(item -> item.getFamilyId().equals(user.effectiveFamilyId()))
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "学习档案不存在"));
+        if (req.childName() != null && !req.childName().isBlank()) {
+            String trimmed = req.childName().trim();
+            checkSafeContent(trimmed);
+            p.setChildName(trimmed);
+        }
+        if (req.ageYears() != null) {
+            p.setAgeYears(Math.max(4, Math.min(18, req.ageYears())));
+        }
+        if (req.gradeLevel() != null && !req.gradeLevel().isBlank()) {
+            p.setGradeLevel(req.gradeLevel().trim());
+        }
+        if (req.semester() != null && !req.semester().isBlank()) {
+            p.setSemester(EduCurriculumCatalog.normalizeSemester(req.semester()));
+        }
+        if (req.dailyLimitMinutes() != null) {
+            p.setDailyLimitMinutes(Math.max(10, Math.min(180, req.dailyLimitMinutes())));
+        }
+        p = profileRepository.save(p);
+        auditService.record(user.userId(), user.username(), "EDU_PROFILE_UPDATE", "LOW",
+                p.getChildName() + " (" + p.getGradeLevel() + " " + EduCurriculumCatalog.semesterLabel(p.getSemester()) + ")");
+        return p;
+    }
+
+    @Transactional(readOnly = true)
+    public List<KnowledgeCardView> listKnowledgeCards(UserPrincipal user, Long profileId, String subject) {
+        EduProfileEntity p = findOwnedProfile(user, profileId);
+        return EduCurriculumCatalog.listCards(p.getGradeLevel(), p.getAgeYears(), p.getSemester(), subject);
+    }
+
+    @Transactional
+    public Map<String, Object> checkKnowledgeCard(UserPrincipal user, KnowledgeCardCheckRequest req) {
+        EduProfileEntity p = findOwnedProfile(user, req.profileId());
+        KnowledgeCardView card = EduCurriculumCatalog.findCard(p.getGradeLevel(), p.getAgeYears(), p.getSemester(), req.cardKey());
+        if (card == null) {
+            throw new ResponseStatusException(HttpStatus.NOT_FOUND, "知识点卡片不存在：" + req.cardKey());
+        }
+        if (Boolean.TRUE.equals(req.completedTry())) {
+            int bonus = 1;
+            p.setPetStars(p.getPetStars() + bonus);
+            p = profileRepository.save(p);
+            return Map.of(
+                    "correct", true,
+                    "completedTry", true,
+                    "starsEarned", bonus,
+                    "petStars", p.getPetStars(),
+                    "petReaction", "HAPPY",
+                    "feedback", "太棒啦！" + p.getChildName() + "完成了动手小尝试「" + card.funTryTitle() + "」，3D 小狗开心地转圈圈并送你 " + bonus + " 颗小星星！"
+            );
+        }
+
+        String ans = req.answer() != null ? req.answer().trim() : "";
+        if (ans.isEmpty()) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "请先选择一个答案哦");
+        }
+        checkSafeContent(ans);
+        boolean correct = ans.equalsIgnoreCase(card.expectedAnswer());
+        int starsEarned = 0;
+        if (correct) {
+            starsEarned = card.starReward();
+            p.setPetStars(p.getPetStars() + starsEarned);
+            p.setUsedTodayMinutes(p.getUsedTodayMinutes() + 1);
+            p = profileRepository.save(p);
+        }
+        return Map.of(
+                "correct", correct,
+                "completedTry", false,
+                "starsEarned", starsEarned,
+                "petStars", p.getPetStars(),
+                "petReaction", correct ? "CELEBRATE" : "ENCOURAGE",
+                "feedback", correct
+                        ? "答对啦！真厉害，小狗为你鼓掌欢呼，奖励 +" + starsEarned + " 颗星星！"
+                        : "再想一想哦～小提示：" + card.quizHint()
+        );
+    }
+
+    @Transactional
+    public Map<String, Object> interactWithPet(UserPrincipal user, PetInteractRequest req) {
+        EduProfileEntity p = findOwnedProfile(user, req.profileId());
+        String action = req.action() != null ? req.action().trim().toUpperCase(Locale.ROOT) : "PET_HEAD";
+        String speech;
+        String reaction;
+        switch (action) {
+            case "THROW_BALL" -> {
+                reaction = "CHASE_BALL";
+                speech = "汪汪！" + p.getChildName() + "扔的球我接到啦，再来一次！";
+            }
+            case "FEED_TREAT" -> {
+                if (p.getPetStars() <= 0) {
+                    return Map.of(
+                            "ok", false,
+                            "petStars", p.getPetStars(),
+                            "petReaction", "SIT_LISTEN",
+                            "speech", "小碗空空的～答对知识点小挑战或完成小尝试就能赚小星星换零食哦！"
+                    );
+                }
+                p.setPetStars(p.getPetStars() - 1);
+                p = profileRepository.save(p);
+                reaction = "EAT_TREAT";
+                speech = "啊呜～小饼干真香！谢谢" + p.getChildName() + "，我们继续加油探索知识吧！";
+            }
+            case "TRICK_JUMP" -> {
+                reaction = "HAPPY";
+                speech = "嘿咻！看我高高跳起转圈圈，厉害吧！";
+            }
+            default -> {
+                reaction = "HAPPY";
+                speech = "呼噜噜～被" + p.getChildName() + "摸摸头好开心，今天想学哪个小知识呀？";
+            }
+        }
+        return Map.of(
+                "ok", true,
+                "action", action,
+                "petStars", p.getPetStars(),
+                "petReaction", reaction,
+                "speech", speech
+        );
+    }
+
+    @Transactional(readOnly = true)
+    public List<EduChatMessageEntity> listQaHistory(UserPrincipal user, Long profileId) {
+        findOwnedProfile(user, profileId);
+        if (chatMessageRepository == null) return List.of();
+        return chatMessageRepository.findTop40ByProfileIdOrderByCreatedAtAscIdAsc(profileId);
+    }
+
+    @Transactional
+    public Map<String, Object> askChildQa(UserPrincipal user, EduQaRequest req) {
+        EduProfileEntity p = findOwnedProfile(user, req.profileId());
+        if (p.getUsedTodayMinutes() >= p.getDailyLimitMinutes()) {
+            throw new ResponseStatusException(HttpStatus.TOO_MANY_REQUESTS,
+                    "今日学习时长已达家长设定上限（" + p.getDailyLimitMinutes() + " 分钟），先休息一下眼睛和小狗玩一会儿吧");
+        }
+        String question = req.question() != null ? req.question().trim() : "";
+        if (question.isEmpty()) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "请先输入你想问的问题");
+        }
+        checkSafeContent(question);
+
+        List<EduChatMessageEntity> prevMsgs = chatMessageRepository != null
+                ? chatMessageRepository.findTop40ByProfileIdOrderByCreatedAtAscIdAsc(p.getId())
+                : List.of();
+        int skipCount = Math.max(0, prevMsgs.size() - 10);
+        List<Map<String, String>> historyList = prevMsgs.stream()
+                .skip(skipCount)
+                .map(m -> Map.of("role", m.getRole(), "content", m.getContent()))
+                .toList();
+
+        EduChatMessageEntity userMsg = new EduChatMessageEntity();
+        userMsg.setFamilyId(user.effectiveFamilyId());
+        userMsg.setProfileId(p.getId());
+        userMsg.setRole("user");
+        userMsg.setContent(question);
+        if (chatMessageRepository != null) {
+            userMsg = chatMessageRepository.save(userMsg);
+        }
+
+        Map<String, Object> payload = new LinkedHashMap<>();
+        payload.put("child_name", p.getChildName());
+        payload.put("age_years", p.getAgeYears());
+        payload.put("grade_level", p.getGradeLevel());
+        payload.put("semester", EduCurriculumCatalog.semesterLabel(p.getSemester()));
+        payload.put("question", question);
+        payload.put("history", historyList);
+        if (modelRoutingService != null) {
+            try {
+                var route = modelRoutingService.resolveSceneRoute(user.userId(), null, null, "chat_default");
+                if (route.providerConfig() != null) payload.put("provider_config", route.providerConfig());
+                if (route.fallbackProviderConfig() != null) payload.put("fallback_provider_config", route.fallbackProviderConfig());
+            } catch (Exception ignored) {
+                // ignore routing resolution errors and let ai-service or local fallback handle
+            }
+        }
+
+        String replyText = null;
+        String usedProvider = "local-tutor";
+        String usedModel = "jarvis-kid-guide";
+        String petReaction = "HAPPY";
+
+        if (aiClientService != null) {
+            Map<String, Object> aiResp = aiClientService.educationChat(payload);
+            if (aiResp != null && aiResp.get("reply") != null && !String.valueOf(aiResp.get("reply")).isBlank()) {
+                replyText = String.valueOf(aiResp.get("reply"));
+                usedProvider = String.valueOf(aiResp.getOrDefault("provider", "ai-service"));
+                usedModel = String.valueOf(aiResp.getOrDefault("model", "kid-tutor"));
+                petReaction = String.valueOf(aiResp.getOrDefault("pet_reaction", "HAPPY"));
+            }
+        }
+        if (replyText == null || replyText.isBlank()) {
+            replyText = buildLocalChildTutorReply(p, question);
+        }
+
+        EduChatMessageEntity assistantMsg = new EduChatMessageEntity();
+        assistantMsg.setFamilyId(user.effectiveFamilyId());
+        assistantMsg.setProfileId(p.getId());
+        assistantMsg.setRole("assistant");
+        assistantMsg.setContent(replyText);
+        assistantMsg.setProvider(usedProvider);
+        assistantMsg.setModel(usedModel);
+        if (chatMessageRepository != null) {
+            assistantMsg = chatMessageRepository.save(assistantMsg);
+        }
+
+        p.setUsedTodayMinutes(p.getUsedTodayMinutes() + 1);
+        p = profileRepository.save(p);
+
+        Map<String, Object> res = new LinkedHashMap<>();
+        res.put("userMessage", userMsg);
+        res.put("assistantMessage", assistantMsg);
+        res.put("petReaction", petReaction);
+        res.put("usedTodayMinutes", p.getUsedTodayMinutes());
+        res.put("dailyLimitMinutes", p.getDailyLimitMinutes());
+        return res;
+    }
+
+    private EduProfileEntity findOwnedProfile(UserPrincipal user, Long profileId) {
+        if (profileId == null) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "请先选择儿童学习档案");
+        }
+        return profileRepository.findById(profileId)
+                .filter(item -> item.getFamilyId().equals(user.effectiveFamilyId()))
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "学习档案不存在"));
+    }
+
+    private static String buildLocalChildTutorReply(EduProfileEntity p, String question) {
+        String sem = EduCurriculumCatalog.semesterLabel(p.getSemester());
+        return String.format(
+                "你好呀，%s！这个问题真棒（很符合%s%s的好奇心）！\n"
+                        + "我们先一起拆解一下：\n"
+                        + "1）想想你在生活里或课本里有没有见过类似的现象？\n"
+                        + "2）关于「%s」，试着先用自己的话猜一个原因，再告诉我你的猜测，我和旁边的小狗一起帮你揭晓答案并送你小星星哦！",
+                p.getChildName(),
+                p.getGradeLevel(),
+                sem,
+                question.length() > 36 ? question.substring(0, 36) + "..." : question
+        );
     }
 
     @Transactional

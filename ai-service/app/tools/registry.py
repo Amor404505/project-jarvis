@@ -288,6 +288,72 @@ TOOL_DEFINITIONS: dict[str, dict[str, Any]] = {
         "default_timeout_seconds": 10,
         "parameters": {"type": "object", "properties": {}},
     },
+    "schedule_smart_home_action": {
+        "tool_name": "schedule_smart_home_action",
+        "display_name": "预约智能家居延时控制",
+        "description": (
+            "预约在指定秒数后延时打开、关闭或调节灯光/空调/窗帘/电视/插座等电器，或延时切换家居场景。"
+            "若用户说“5分钟后/半小时后/1小时后”，请换算为 delay_seconds（秒）。敏感设备禁止直接延时绕过审批。"
+        ),
+        "risk_level": "SIDE_EFFECT",
+        "default_timeout_seconds": 15,
+        "parameters": {
+            "type": "object",
+            "properties": {
+                "target_type": {
+                    "type": "string",
+                    "enum": ["DEVICE", "SCENE"],
+                    "description": "目标类型：DEVICE（默认）或 SCENE",
+                },
+                "device_key": {
+                    "type": "string",
+                    "description": "当 target_type=DEVICE 时必填，如 living_main_light、living_ac",
+                },
+                "scene_key": {
+                    "type": "string",
+                    "description": "当 target_type=SCENE 时必填，如 sleep_mode、away_mode",
+                },
+                "command": {
+                    "type": "object",
+                    "description": "设备控制参数字典，例如 {\"power\": false} 或 {\"power\": true, \"targetTemp\": 26}",
+                },
+                "delay_seconds": {
+                    "type": "integer",
+                    "description": "延时执行的秒数（1 到 86400 之间，如 5 分钟 = 300 秒）",
+                },
+                "reason": {
+                    "type": "string",
+                    "description": "可选预约原因说明",
+                },
+            },
+            "required": ["delay_seconds"],
+        },
+    },
+    "list_smart_home_schedules": {
+        "tool_name": "list_smart_home_schedules",
+        "display_name": "查看延时家居任务队列",
+        "description": "只读查看当前待执行的智能家居延时开关或延时场景任务。",
+        "risk_level": "READ_ONLY",
+        "default_timeout_seconds": 10,
+        "parameters": {"type": "object", "properties": {}},
+    },
+    "cancel_smart_home_schedule": {
+        "tool_name": "cancel_smart_home_schedule",
+        "display_name": "取消延时家居任务",
+        "description": "取消指定 ID 的待执行智能家居延时任务。",
+        "risk_level": "SIDE_EFFECT",
+        "default_timeout_seconds": 10,
+        "parameters": {
+            "type": "object",
+            "properties": {
+                "schedule_id": {
+                    "type": "integer",
+                    "description": "延时任务 ID",
+                }
+            },
+            "required": ["schedule_id"],
+        },
+    },
 }
 
 
@@ -311,6 +377,8 @@ _CHILD_BLOCKED_TOOLS = frozenset(
     {
         "control_smart_home_device",
         "activate_smart_home_scene",
+        "schedule_smart_home_action",
+        "cancel_smart_home_schedule",
         "request_sensitive_action",
         "web_search",
         "fetch_webpage",
@@ -978,6 +1046,148 @@ async def _dispatch_tool_impl(
             result_summary=f"当前全屋总功率 {total_w}W",
         )
         return output, record, None, None
+
+    if tool_name == "schedule_smart_home_action":
+        target_type = str(arguments.get("target_type") or "DEVICE").strip().upper()
+        if target_type not in {"DEVICE", "SCENE"}:
+            target_type = "DEVICE"
+        device_key = str(arguments.get("device_key") or "").strip()
+        scene_key = str(arguments.get("scene_key") or "").strip()
+        command = arguments.get("command") if isinstance(arguments.get("command"), dict) else {}
+        reason = str(arguments.get("reason") or "").strip()
+        try:
+            delay_seconds = int(arguments.get("delay_seconds", 0))
+        except (TypeError, ValueError):
+            delay_seconds = 0
+        if delay_seconds < 1 or delay_seconds > 86400:
+            record = ToolCallRecord(
+                tool_name=tool_name,
+                risk_level="LOW",
+                arguments=arguments,
+                status="REJECTED",
+                result_summary="延时秒数需在 1 至 86400 秒之间",
+            )
+            return "请提供 1 秒到 86400 秒（24小时）之间的有效延时时间。", record, None, None
+
+        if target_type == "DEVICE":
+            if not device_key:
+                record = ToolCallRecord(
+                    tool_name=tool_name,
+                    risk_level="LOW",
+                    arguments=arguments,
+                    status="REJECTED",
+                    result_summary="缺少 device_key 参数",
+                )
+                return "请指定要延时控制的设备 device_key。", record, None, None
+            devices = (req.smart_home_summary or {}).get("devices", []) if req else []
+            matched = next((d for d in devices if str(d.get("device_key", "")).strip() == device_key), None)
+            is_sensitive = bool(matched and matched.get("sensitive_control")) or (
+                "lock" in device_key.lower() or "breaker" in device_key.lower()
+            )
+            if is_sensitive:
+                device_name = matched.get("name", device_key) if matched else device_key
+                record = ToolCallRecord(
+                    tool_name=tool_name,
+                    risk_level="SENSITIVE",
+                    arguments=arguments,
+                    status="REJECTED",
+                    result_summary=f"敏感设备 [{device_key}] 禁止跳过审批创建延时任务",
+                )
+                return (
+                    f"安全拦截：设备「{device_name}」属于高危敏感设备，禁止绕过人工审批直接创建延时执行。",
+                    record,
+                    None,
+                    None,
+                )
+        elif not scene_key:
+            record = ToolCallRecord(
+                tool_name=tool_name,
+                risk_level="LOW",
+                arguments=arguments,
+                status="REJECTED",
+                result_summary="缺少 scene_key 参数",
+            )
+            return "请指定要延时切换的场景 scene_key。", record, None, None
+
+        payload: dict[str, Any] = {
+            "target_type": target_type,
+            "device_key": device_key or None,
+            "scene_key": scene_key or None,
+            "command": command,
+            "delay_seconds": delay_seconds,
+            "reason": reason or None,
+        }
+        effect = SideEffectAction(
+            action_type="SCHEDULE_SMART_HOME_ACTION",
+            payload=payload,
+        )
+        human_delay = (
+            f"{delay_seconds} 秒"
+            if delay_seconds < 60
+            else (f"{delay_seconds // 60} 分 {delay_seconds % 60} 秒" if delay_seconds % 60 else f"{delay_seconds // 60} 分钟")
+        )
+        target_label = device_key if target_type == "DEVICE" else f"场景 {scene_key}"
+        record = ToolCallRecord(
+            tool_name=tool_name,
+            risk_level="LOW",
+            arguments=payload,
+            status="EXECUTED",
+            result_summary=f"已预约 {human_delay} 后执行 {target_label}",
+        )
+        return f"已预约在 {human_delay} 后执行智能家居控制（{target_label}，参数：{command}）。", record, effect, None
+
+    if tool_name == "list_smart_home_schedules":
+        summary_data = req.smart_home_summary if req else {}
+        schedules = summary_data.get("pending_schedules") or []
+        if not schedules:
+            output = "当前没有待执行的智能家居延时任务。"
+            summary = "延时任务队列为空"
+        else:
+            lines = []
+            for s in schedules:
+                sid = s.get("id")
+                tname = s.get("target_name") or s.get("device_key") or s.get("scene_key")
+                delay_s = s.get("delay_seconds", 0)
+                exec_at = s.get("execute_at", "")
+                cmd = s.get("command", {})
+                lines.append(f"- [任务#{sid}] {tname}（延时 {delay_s} 秒，预计 {exec_at}）：{cmd}")
+            output = "当前待执行的智能家居延时任务：\n" + "\n".join(lines)
+            summary = f"共有 {len(schedules)} 条待执行延时任务"
+        record = ToolCallRecord(
+            tool_name=tool_name,
+            risk_level="LOW",
+            arguments={},
+            status="EXECUTED",
+            result_summary=summary,
+        )
+        return output, record, None, None
+
+    if tool_name == "cancel_smart_home_schedule":
+        try:
+            schedule_id = int(arguments.get("schedule_id", 0))
+        except (TypeError, ValueError):
+            schedule_id = 0
+        if schedule_id <= 0:
+            record = ToolCallRecord(
+                tool_name=tool_name,
+                risk_level="LOW",
+                arguments=arguments,
+                status="REJECTED",
+                result_summary="无效的 schedule_id",
+            )
+            return "请提供有效的延时任务 ID（schedule_id）。", record, None, None
+        effect = SideEffectAction(
+            action_type="CANCEL_SMART_HOME_SCHEDULE",
+            payload={"schedule_id": schedule_id},
+        )
+        record = ToolCallRecord(
+            tool_name=tool_name,
+            risk_level="LOW",
+            arguments={"schedule_id": schedule_id},
+            status="EXECUTED",
+            result_summary=f"已请求取消延时任务 #{schedule_id}",
+        )
+        return f"已取消智能家居延时任务 #{schedule_id}。", record, effect, None
 
     record = ToolCallRecord(
         tool_name=tool_name,

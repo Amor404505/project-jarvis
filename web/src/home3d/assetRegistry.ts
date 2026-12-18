@@ -14,6 +14,7 @@ export type CustomDeviceBuilder = (
   device: SmartHomeDeviceView,
   anchor: DeviceAnchorDef,
   mats: ProceduralMaterialLibrary,
+  allowPointLight?: boolean,
 ) => DeviceVisualHandle
 
 /**
@@ -42,9 +43,10 @@ class Home3DAssetRegistry {
     device: SmartHomeDeviceView,
     anchor: DeviceAnchorDef,
     mats: ProceduralMaterialLibrary,
+    allowPointLight = true,
   ): DeviceVisualHandle {
     const custom = anchor.assetKey ? this.deviceOverrides.get(anchor.assetKey) : undefined
-    return custom ? custom(device, anchor, mats) : buildDeviceVisual(device, anchor, mats)
+    return custom ? custom(device, anchor, mats, allowPointLight) : buildDeviceVisual(device, anchor, mats, allowPointLight)
   }
 }
 

@@ -3,6 +3,7 @@ package com.jarvis.core.smarthome.controller;
 import com.jarvis.core.security.UserPrincipal;
 import com.jarvis.core.smarthome.dto.SmartHomeDtos.*;
 import com.jarvis.core.smarthome.service.SmartHomeEventBroker;
+import com.jarvis.core.smarthome.service.SmartHomeScheduleService;
 import com.jarvis.core.smarthome.service.SmartHomeService;
 import org.springframework.core.io.FileSystemResource;
 import org.springframework.core.io.Resource;
@@ -26,10 +27,16 @@ public class SmartHomeController {
 
     private final SmartHomeService smartHomeService;
     private final SmartHomeEventBroker eventBroker;
+    private final SmartHomeScheduleService scheduleService;
 
-    public SmartHomeController(SmartHomeService smartHomeService, SmartHomeEventBroker eventBroker) {
+    public SmartHomeController(
+            SmartHomeService smartHomeService,
+            SmartHomeEventBroker eventBroker,
+            SmartHomeScheduleService scheduleService
+    ) {
         this.smartHomeService = smartHomeService;
         this.eventBroker = eventBroker;
+        this.scheduleService = scheduleService;
     }
 
     private static void forbidChild(UserPrincipal user) {
@@ -125,6 +132,40 @@ public class SmartHomeController {
         return Map.of("status", "deleted");
     }
 
+    @PostMapping("/scenes/{sceneKey}/reset")
+    public SmartHomeSceneView resetPresetScene(
+            @AuthenticationPrincipal UserPrincipal user,
+            @PathVariable("sceneKey") String sceneKey
+    ) {
+        return smartHomeService.resetPresetScene(user, sceneKey);
+    }
+
+    @GetMapping("/schedules")
+    public List<ScheduledActionView> listSchedules(
+            @AuthenticationPrincipal UserPrincipal user,
+            @RequestParam(value = "status", required = false) String status
+    ) {
+        return scheduleService.listSchedules(user, status);
+    }
+
+    @PostMapping("/schedules")
+    public ScheduledActionView createSchedule(
+            @AuthenticationPrincipal UserPrincipal user,
+            @RequestBody ScheduledActionCreateRequest req
+    ) {
+        forbidChild(user);
+        return scheduleService.scheduleAction(user, req);
+    }
+
+    @DeleteMapping("/schedules/{id}")
+    public ScheduledActionView cancelSchedule(
+            @AuthenticationPrincipal UserPrincipal user,
+            @PathVariable("id") Long id
+    ) {
+        forbidChild(user);
+        return scheduleService.cancelSchedule(user, id);
+    }
+
     @PostMapping("/scenes/{sceneKey}/activate")
     public SceneActivationResult activateScene(
             @AuthenticationPrincipal UserPrincipal user,
@@ -173,6 +214,11 @@ public class SmartHomeController {
         return smartHomeService.syncFromHa(user);
     }
 
+    @GetMapping("/ha-config/entities")
+    public List<HaDiscoveredEntityView> discoverHaEntities(@AuthenticationPrincipal UserPrincipal user) {
+        return smartHomeService.listHaDiscoveredEntities(user);
+    }
+
     @GetMapping("/floor-plans")
     public List<HomeFloorPlanView> floorPlans() {
         return smartHomeService.listFloorPlans();
@@ -192,6 +238,37 @@ public class SmartHomeController {
             @PathVariable("id") Long id
     ) {
         return smartHomeService.activateFloorPlan(user, id);
+    }
+
+    @GetMapping("/floor-plans/{id}/versions")
+    public List<HomeFloorPlanVersionSummaryView> listFloorPlanVersions(@PathVariable("id") Long id) {
+        return smartHomeService.listFloorPlanVersions(id);
+    }
+
+    @GetMapping("/floor-plans/{id}/versions/{versionNo}")
+    public HomeFloorPlanVersionDetailView getFloorPlanVersion(
+            @PathVariable("id") Long id,
+            @PathVariable("versionNo") int versionNo
+    ) {
+        return smartHomeService.getFloorPlanVersion(id, versionNo);
+    }
+
+    @PostMapping("/floor-plans/{id}/versions/{versionNo}/restore")
+    public HomeFloorPlanView restoreFloorPlanVersion(
+            @AuthenticationPrincipal UserPrincipal user,
+            @PathVariable("id") Long id,
+            @PathVariable("versionNo") int versionNo
+    ) {
+        return smartHomeService.restoreFloorPlanVersion(user, id, versionNo);
+    }
+
+    @PutMapping("/floor-plans/{id}/device-bindings")
+    public List<SmartHomeDeviceView> updateFloorPlanDeviceBindings(
+            @AuthenticationPrincipal UserPrincipal user,
+            @PathVariable("id") Long id,
+            @RequestBody FloorPlanDeviceBindingUpdateRequest req
+    ) {
+        return smartHomeService.updateFloorPlanDeviceBindings(user, id, req);
     }
 
     @PostMapping("/floor-plans/upload-image")

@@ -196,7 +196,11 @@ public class SmartHomeSeedService {
 
     private void seedScenes() {
         if (sceneRepository.count() > 0) return;
-        List<SmartHomeSceneEntity> scenes = List.of(
+        sceneRepository.saveAll(buildDefaultPresetScenes());
+    }
+
+    public List<SmartHomeSceneEntity> buildDefaultPresetScenes() {
+        return List.of(
                 scene("home_arrive", "回家模式", "开启玄关、客厅与餐厅照明，打开客厅窗帘与舒适空调", "home",
                         List.of(
                                 act("entry_light", Map.of("power", true, "brightness", 80)),
@@ -280,7 +284,6 @@ public class SmartHomeSeedService {
                                 act("living_tv", Map.of("power", false))
                         ))
         );
-        sceneRepository.saveAll(scenes);
     }
 
     private void seedFloorPlan() {

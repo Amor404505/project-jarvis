@@ -77,7 +77,50 @@ public final class SmartHomeDtos {
 
     public record SceneActionSpec(
             String deviceKey,
-            Map<String, Object> command
+            Map<String, Object> command,
+            Integer delaySeconds
+    ) {
+        public SceneActionSpec(String deviceKey, Map<String, Object> command) {
+            this(deviceKey, command, null);
+        }
+    }
+
+    public record ScheduledActionCreateRequest(
+            String targetType,
+            String deviceKey,
+            String sceneKey,
+            Map<String, Object> command,
+            Integer delaySeconds,
+            Instant executeAt,
+            String reason,
+            String source
+    ) {}
+
+    public record ScheduledActionView(
+            Long id,
+            String targetType,
+            String deviceKey,
+            String sceneKey,
+            String targetName,
+            Map<String, Object> command,
+            int delaySeconds,
+            Instant executeAt,
+            String status,
+            String reason,
+            String resultMessage,
+            String source,
+            String username,
+            Instant createdAt,
+            Instant executedAt
+    ) {}
+
+    public record HaDiscoveredEntityView(
+            String entityId,
+            String domain,
+            String friendlyName,
+            String state,
+            boolean alreadyBound,
+            String boundDeviceKey
     ) {}
 
     public record SmartHomeSceneView(
@@ -228,7 +271,67 @@ public final class SmartHomeDtos {
             Double widthMeters,
             Double depthMeters,
             String stylePreset,
-            Map<String, Object> layout
+            Map<String, Object> layout,
+            Integer expectedVersion,
+            String changeSummary
+    ) {
+        public FloorPlanSaveRequest(
+                String planKey,
+                String name,
+                String description,
+                String sourceType,
+                String imageRef,
+                Boolean isSample,
+                Boolean activate,
+                Double widthMeters,
+                Double depthMeters,
+                String stylePreset,
+                Map<String, Object> layout
+        ) {
+            this(planKey, name, description, sourceType, imageRef, isSample, activate,
+                    widthMeters, depthMeters, stylePreset, layout, null, null);
+        }
+    }
+
+    public record HomeFloorPlanVersionSummaryView(
+            Long id,
+            Long floorPlanId,
+            String planKey,
+            int versionNo,
+            String name,
+            String changeSummary,
+            String sourceType,
+            double widthMeters,
+            double depthMeters,
+            String stylePreset,
+            Long createdByUserId,
+            Instant createdAt
+    ) {}
+
+    public record HomeFloorPlanVersionDetailView(
+            Long id,
+            Long floorPlanId,
+            String planKey,
+            int versionNo,
+            String name,
+            String changeSummary,
+            String sourceType,
+            double widthMeters,
+            double depthMeters,
+            String stylePreset,
+            Map<String, Object> layout,
+            Long createdByUserId,
+            Instant createdAt
+    ) {}
+
+    public record DeviceBindingPositionItem(
+            String deviceKey,
+            String roomCode,
+            Map<String, Object> position3d
+    ) {}
+
+    public record FloorPlanDeviceBindingUpdateRequest(
+            List<DeviceBindingPositionItem> bindings
     ) {}
 
     public record FloorPlanUploadResult(

@@ -15,9 +15,12 @@ import type {
   Conversation,
   CreateFamilyResult,
   DeviceControlResult,
+  EduChatMessageView,
   EduExerciseView,
+  EduKnowledgeCardView,
   EduMistakeView,
   EduProfileView,
+  EduQaResponse,
   EnergyOverviewView,
   FamilyEventView,
   FamilyInviteView,
@@ -26,7 +29,10 @@ import type {
   FloorPlanUploadResult,
   HaConfigUpdateRequest,
   HaConfigView,
+  HaDiscoveredEntityView,
   HaProbeResult,
+  HomeFloorPlanVersionDetailView,
+  HomeFloorPlanVersionSummaryView,
   HomeFloorPlanView,
   KnowledgeBaseCreateRequest,
   KnowledgeBaseView,
@@ -54,6 +60,7 @@ import type {
   RegisterPluginRequest,
   SceneActionSpec,
   SceneActivationResult,
+  ScheduledActionView,
   SmartHomeDeviceView,
   SmartHomeOverviewView,
   SmartHomeRoomView,
@@ -319,6 +326,32 @@ export const api = {
     request<{ status: string }>(`/smart-home/scenes/${encodeURIComponent(sceneKey)}`, {
       method: 'DELETE',
     }),
+  resetSmartHomeScene: (sceneKey: string) =>
+    request<SmartHomeSceneView>(`/smart-home/scenes/${encodeURIComponent(sceneKey)}/reset`, {
+      method: 'POST',
+    }),
+  smartHomeSchedules: (status?: string) =>
+    request<ScheduledActionView[]>(
+      status ? `/smart-home/schedules?status=${encodeURIComponent(status)}` : '/smart-home/schedules',
+    ),
+  createSmartHomeSchedule: (body: {
+    targetType?: 'DEVICE' | 'SCENE'
+    deviceKey?: string
+    sceneKey?: string
+    command?: Record<string, unknown>
+    delaySeconds: number
+    reason?: string
+    source?: string
+  }) =>
+    request<ScheduledActionView>('/smart-home/schedules', {
+      method: 'POST',
+      body: JSON.stringify(body),
+    }),
+  cancelSmartHomeSchedule: (id: number) =>
+    request<ScheduledActionView>(`/smart-home/schedules/${id}`, {
+      method: 'DELETE',
+    }),
+  haDiscoveredEntities: () => request<HaDiscoveredEntityView[]>('/smart-home/ha-config/entities'),
   activateSmartHomeScene: (sceneKey: string, source = 'WEB_UI') =>
     request<SceneActivationResult>(
       `/smart-home/scenes/${encodeURIComponent(sceneKey)}/activate?source=${encodeURIComponent(source)}`,
@@ -342,6 +375,20 @@ export const api = {
     }),
   activateFloorPlan: (id: number) =>
     request<HomeFloorPlanView>(`/smart-home/floor-plans/${id}/activate`, { method: 'POST' }),
+  floorPlanVersions: (id: number) =>
+    request<HomeFloorPlanVersionSummaryView[]>(`/smart-home/floor-plans/${id}/versions`),
+  floorPlanVersionDetail: (id: number, versionNo: number) =>
+    request<HomeFloorPlanVersionDetailView>(`/smart-home/floor-plans/${id}/versions/${versionNo}`),
+  restoreFloorPlanVersion: (id: number, versionNo: number) =>
+    request<HomeFloorPlanView>(`/smart-home/floor-plans/${id}/versions/${versionNo}/restore`, { method: 'POST' }),
+  updateFloorPlanDeviceBindings: (
+    id: number,
+    bindings: Array<{ deviceKey: string; roomCode?: string; position3d: Record<string, unknown> }>,
+  ) =>
+    request<SmartHomeDeviceView[]>(`/smart-home/floor-plans/${id}/device-bindings`, {
+      method: 'PUT',
+      body: JSON.stringify({ bindings }),
+    }),
   uploadFloorPlanImage: (file: File) => {
     const formData = new FormData()
     formData.append('file', file)
@@ -367,8 +414,56 @@ export const api = {
   markNotificationRead: (id: number) =>
     request<FamilyNotificationView>(`/family/notifications/${id}/read`, { method: 'POST' }),
   eduProfiles: () => request<EduProfileView[]>('/education/profiles'),
-  createEduProfile: (body: { childName: string; ageYears: number; gradeLevel: string; dailyLimitMinutes: number }) =>
+  createEduProfile: (body: {
+    childName: string
+    ageYears: number
+    gradeLevel: string
+    semester?: string
+    dailyLimitMinutes: number
+  }) =>
     request<EduProfileView>('/education/profiles', { method: 'POST', body: JSON.stringify(body) }),
+  updateEduProfile: (
+    id: number,
+    body: {
+      childName?: string
+      ageYears?: number
+      gradeLevel?: string
+      semester?: string
+      dailyLimitMinutes?: number
+    },
+  ) =>
+    request<EduProfileView>(`/education/profiles/${id}`, { method: 'PUT', body: JSON.stringify(body) }),
+  eduKnowledgeCards: (profileId: number, subject?: string) =>
+    request<EduKnowledgeCardView[]>(
+      subject && subject !== 'ALL'
+        ? `/education/knowledge-cards?profileId=${profileId}&subject=${encodeURIComponent(subject)}`
+        : `/education/knowledge-cards?profileId=${profileId}`,
+    ),
+  checkEduKnowledgeCard: (body: {
+    profileId: number
+    cardKey: string
+    answer?: string
+    completedTry?: boolean
+  }) =>
+    request<{
+      correct: boolean
+      completedTry: boolean
+      starsEarned: number
+      petStars: number
+      petReaction: string
+      feedback: string
+    }>('/education/knowledge-cards/check', { method: 'POST', body: JSON.stringify(body) }),
+  eduPetInteract: (profileId: number, action: 'THROW_BALL' | 'PET_HEAD' | 'FEED_TREAT' | 'TRICK_JUMP') =>
+    request<{
+      ok: boolean
+      petStars: number
+      petReaction: string
+      speech: string
+    }>('/education/pet/interact', { method: 'POST', body: JSON.stringify({ profileId, action }) }),
+  eduQaHistory: (profileId: number) =>
+    request<EduChatMessageView[]>(`/education/qa?profileId=${profileId}`),
+  askEduQa: (profileId: number, question: string) =>
+    request<EduQaResponse>('/education/qa', { method: 'POST', body: JSON.stringify({ profileId, question }) }),
   eduExercises: (profileId: number) =>
     request<EduExerciseView[]>(`/education/exercises?profileId=${profileId}`),
   generateEduExercise: (body: { profileId: number; subject: string }) =>

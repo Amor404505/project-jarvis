@@ -19,6 +19,8 @@ from app.models.schemas import (
     ChatMessage,
     ChatRequest,
     ChatResponse,
+    EducationChatRequest,
+    EducationChatResponse,
     HealthResponse,
     LayeredMemoryItem,
     ModelTestRequest,
@@ -243,6 +245,102 @@ async def vision_pet_analyze(
         privacy_mode=bool(payload.get("privacy_mode", True)),
         frame_hint=payload.get("frame_hint"),
     )
+
+
+_EDU_UNSAFE_KEYWORDS = ("暴力", "赌博", "色情", "自残", "武器", "毒品", "杀", "血腥")
+
+
+@app.post("/v1/education/chat", response_model=EducationChatResponse)
+async def education_chat(
+    req: EducationChatRequest,
+    x_internal_token: str | None = Header(default=None),
+) -> EducationChatResponse:
+    _verify_internal_token(x_internal_token)
+    question = (req.question or "").strip()
+    if any(kw in question for kw in _EDU_UNSAFE_KEYWORDS):
+        return EducationChatResponse(
+            reply=(
+                f"{req.child_name}，这个问题涉及到不太适合小朋友的内容哦。"
+                "我们一起聊聊科学小实验、自然百科、数学思维或者有趣的古诗故事好不好？"
+            ),
+            provider="safety-guard",
+            model="child-safe-filter",
+            pet_reaction="SIT_LISTEN",
+            safe_filtered=True,
+        )
+
+    system_prompt = (
+        f"你是 JARVIS 亲子伴学小伙伴「小汪老师」，正在和 {req.age_years} 岁的 {req.child_name}"
+        f"（{req.grade_level}{req.semester}）对话。\n"
+        "请严格遵守以下儿童教育沟通原则：\n"
+        "1. 语言温暖、活泼、有童趣，用符合该年龄和年级学生能听懂的生活比喻解释概念。\n"
+        "2. 采用启发式引导，分 2-3 个简短小点说明，必要时在结尾提一个轻松的互动思考问题，不要冷冰冰直接扔答案。\n"
+        "3. 可以适当结合身边的小实验或小狗互动鼓励（答得好/爱提问可以得到小狗星星）。\n"
+        "4. 绝对禁止涉及暴力、恐怖、成人或危险操作（如触碰插座、明火等），如遇作业抄写请引导思路。\n"
+    )
+    messages: list[dict[str, Any]] = [{"role": "system", "content": system_prompt}]
+    for item in (req.history or [])[-8:]:
+        role = item.get("role", "user")
+        content = (item.get("content") or "").strip()
+        if role in {"user", "assistant"} and content:
+            messages.append({"role": role, "content": content})
+    messages.append({"role": "user", "content": question})
+
+    provider = None
+    if req.provider_config is not None:
+        provider = model_router.build_runtime_provider(req.provider_config)
+    else:
+        provider = model_router.resolve(None)
+
+    try:
+        if provider.name == "mock":
+            reply = (
+                f"{req.child_name}，真高兴收到你的提问！对于{req.grade_level}{req.semester}的小探索家来说，"
+                f"「{question[:32]}」是一个特别值得动脑筋的问题：\n"
+                "1. 先想一想你在生活里有没有看到过类似的小现象？\n"
+                "2. 可以试着动手做个小观察，看看变化规律。\n"
+                "你先猜猜看会是什么原因呀？告诉我你的想法，小狗也会为你加油哦！"
+            )
+            return EducationChatResponse(
+                reply=reply,
+                provider=provider.name,
+                model=provider.default_model,
+                pet_reaction="HAPPY",
+                safe_filtered=False,
+            )
+        result = await provider.complete(messages=messages, tools=None, model=provider.default_model)
+        reply_text = (result.content or "").strip() or "这个问题很有趣！我们一起再查一查课本和小实验吧。"
+        return EducationChatResponse(
+            reply=reply_text,
+            provider=provider.name,
+            model=provider.default_model,
+            pet_reaction="HAPPY",
+            safe_filtered=False,
+        )
+    except Exception:
+        if req.fallback_provider_config is not None:
+            try:
+                fb = model_router.build_runtime_provider(req.fallback_provider_config)
+                res_fb = await fb.complete(messages=messages, tools=None, model=fb.default_model)
+                return EducationChatResponse(
+                    reply=(res_fb.content or "").strip() or "这个问题很有趣！我们一起慢慢探索吧。",
+                    provider=fb.name,
+                    model=fb.default_model,
+                    pet_reaction="HAPPY",
+                    safe_filtered=False,
+                )
+            except Exception:
+                pass
+        return EducationChatResponse(
+            reply=(
+                f"{req.child_name}，你问的「{question[:30]}」非常棒！"
+                "我们可以先试着自己猜想一个小答案，再结合今天学到的知识点对比看看哦！"
+            ),
+            provider="local-fallback",
+            model="jarvis-kid-guide",
+            pet_reaction="ENCOURAGE",
+            safe_filtered=False,
+        )
 
 
 @app.post("/v1/agent/intent", response_model=AgentIntentResponse)

@@ -591,6 +591,34 @@ export interface DeviceControlResult {
 export interface SceneActionSpec {
   deviceKey: string
   command: Record<string, unknown>
+  delaySeconds?: number | null
+}
+
+export interface ScheduledActionView {
+  id: number
+  targetType: 'DEVICE' | 'SCENE' | string
+  deviceKey: string | null
+  sceneKey: string | null
+  targetName: string
+  command: Record<string, unknown>
+  delaySeconds: number
+  executeAt: string
+  status: 'PENDING' | 'EXECUTED' | 'CANCELLED' | 'FAILED' | string
+  reason?: string | null
+  resultMessage?: string | null
+  source: string
+  username: string
+  createdAt: string
+  executedAt?: string | null
+}
+
+export interface HaDiscoveredEntityView {
+  entityId: string
+  domain: string
+  friendlyName: string
+  state: string
+  alreadyBound: boolean
+  boundDeviceKey?: string | null
 }
 
 export interface SmartHomeSceneView {
@@ -721,6 +749,25 @@ export interface HomeFloorPlanView {
   updatedAt: string
 }
 
+export interface HomeFloorPlanVersionSummaryView {
+  id: number
+  floorPlanId: number
+  planKey: string
+  versionNo: number
+  name: string
+  changeSummary: string
+  sourceType: string
+  widthMeters: number
+  depthMeters: number
+  stylePreset: string
+  createdByUserId: number | null
+  createdAt: string
+}
+
+export interface HomeFloorPlanVersionDetailView extends HomeFloorPlanVersionSummaryView {
+  layout: Record<string, unknown>
+}
+
 export interface FloorPlanUploadResult {
   filename: string
   imageUrl: string
@@ -764,9 +811,48 @@ export interface EduProfileView {
   childName: string
   ageYears: number
   gradeLevel: string
+  semester?: 'UPPER' | 'LOWER' | string
   dailyLimitMinutes: number
   usedTodayMinutes: number
   safeModeEnforced: boolean
+  petStars?: number
+}
+
+export interface EduKnowledgeCardView {
+  cardKey: string
+  subject: string
+  subjectLabel: string
+  gradeLevel: string
+  semester: string
+  semesterLabel: string
+  title: string
+  summary: string
+  keyPoints: string[]
+  funTryTitle: string
+  funTrySteps: string[]
+  quizQuestion: string
+  quizOptions: string[]
+  quizHint: string
+  expectedAnswer: string
+  starReward: number
+}
+
+export interface EduChatMessageView {
+  id: number
+  profileId: number
+  role: 'user' | 'assistant' | string
+  content: string
+  provider?: string | null
+  model?: string | null
+  createdAt: string
+}
+
+export interface EduQaResponse {
+  userMessage: EduChatMessageView
+  assistantMessage: EduChatMessageView
+  petReaction: string
+  usedTodayMinutes: number
+  dailyLimitMinutes: number
 }
 
 export interface EduExerciseView {

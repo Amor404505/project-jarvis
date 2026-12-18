@@ -129,6 +129,22 @@ public class AiClientService {
         );
     }
 
+    public Map<String, Object> educationChat(Map<String, Object> payload) {
+        try {
+            String json = objectMapper.writeValueAsString(payload != null ? payload : Map.of());
+            HttpRequest req = baseRequest("/v1/education/chat", Duration.ofSeconds(20))
+                    .POST(HttpRequest.BodyPublishers.ofString(json, StandardCharsets.UTF_8))
+                    .build();
+            HttpResponse<String> resp = httpClient.send(req, HttpResponse.BodyHandlers.ofString(StandardCharsets.UTF_8));
+            if (resp.statusCode() >= 200 && resp.statusCode() < 300 && resp.body() != null && !resp.body().isBlank()) {
+                return objectMapper.readValue(resp.body(), new TypeReference<>() {});
+            }
+        } catch (Exception ignored) {
+            // fallback to local child-safe educational response in EducationService
+        }
+        return null;
+    }
+
     public AiChatResponse chat(Map<String, Object> payload) throws Exception {
         String json = objectMapper.writeValueAsString(payload);
         HttpRequest req = baseRequest("/v1/chat")

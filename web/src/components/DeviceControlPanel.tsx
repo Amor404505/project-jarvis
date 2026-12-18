@@ -1,14 +1,15 @@
 import { useEffect, useState } from 'react'
-import { AlertTriangle, CheckCircle2, Lock, Power, ShieldAlert, Unlock } from 'lucide-react'
+import { AlertTriangle, CheckCircle2, Clock, Lock, Power, ShieldAlert, Unlock } from 'lucide-react'
 import type { SmartHomeDeviceView } from '../types'
 
 interface DeviceControlPanelProps {
   device: SmartHomeDeviceView
   busy?: boolean
   onControl: (deviceKey: string, command: Record<string, unknown>) => Promise<void>
+  onSchedule?: (deviceKey: string, command: Record<string, unknown>, delaySeconds: number, reason: string) => Promise<void>
 }
 
-export function DeviceControlPanel({ device, busy = false, onControl }: DeviceControlPanelProps) {
+export function DeviceControlPanel({ device, busy = false, onControl, onSchedule }: DeviceControlPanelProps) {
   const st = device.state ?? {}
   const type = device.deviceType.toUpperCase()
   const [localBrightness, setLocalBrightness] = useState<number>(Number(st.brightness ?? 80))
@@ -16,6 +17,9 @@ export function DeviceControlPanel({ device, busy = false, onControl }: DeviceCo
   const [localTemp, setLocalTemp] = useState<number>(Number(st.targetTemp ?? 24))
   const [localCurtain, setLocalCurtain] = useState<number>(Number(st.position ?? 50))
   const [localVolume, setLocalVolume] = useState<number>(Number(st.volume ?? 28))
+  const [delayOpen, setDelayOpen] = useState(false)
+  const [delayMinutes, setDelayMinutes] = useState<number>(15)
+  const [delayPower, setDelayPower] = useState<boolean>(!Boolean(st.power))
 
   useEffect(() => {
     setLocalBrightness(Number(st.brightness ?? 80))
@@ -23,10 +27,18 @@ export function DeviceControlPanel({ device, busy = false, onControl }: DeviceCo
     setLocalTemp(Number(st.targetTemp ?? 24))
     setLocalCurtain(Number(st.position ?? 50))
     setLocalVolume(Number(st.volume ?? 28))
-  }, [device.deviceKey, st.brightness, st.colorTemp, st.targetTemp, st.position, st.volume])
+    setDelayPower(!Boolean(st.power))
+  }, [device.deviceKey, st.brightness, st.colorTemp, st.targetTemp, st.position, st.volume, st.power])
 
   const isOn = Boolean(st.power)
   const controlDisabled = busy || !device.online || !device.enabled
+  const supportsDelay =
+    Boolean(onSchedule) &&
+    !device.sensitiveControl &&
+    type !== 'SENSOR' &&
+    type !== 'CAMERA' &&
+    type !== 'DOOR_LOCK' &&
+    type !== 'POWER_METER'
 
   return (
     <div className="sh-control-panel">
@@ -490,6 +502,85 @@ export function DeviceControlPanel({ device, busy = false, onControl }: DeviceCo
               {st.privacyEnabled ? '取消遮蔽' : '开启隐私遮蔽'}
             </button>
           </div>
+        </div>
+      )}
+
+      {supportsDelay && onSchedule && (
+        <div className="sh-delay-inline">
+          <div className="sh-row">
+            <span className="muted-xs" style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}>
+              <Clock size={12} /> 延时开关
+            </span>
+            <button
+              type="button"
+              className="btn-xs"
+              disabled={controlDisabled}
+              onClick={() => setDelayOpen((v) => !v)}
+            >
+              {delayOpen ? '收起' : '定时控制'}
+            </button>
+          </div>
+          {delayOpen && (
+            <div className="sh-delay-box">
+              <div style={{ display: 'flex', gap: 4, flexWrap: 'wrap', alignItems: 'center' }}>
+                {[5, 15, 30, 60].map((m) => (
+                  <button
+                    key={m}
+                    type="button"
+                    className={`btn-xs ${delayMinutes === m ? 'btn-accent' : ''}`}
+                    onClick={() => setDelayMinutes(m)}
+                  >
+                    {m}分
+                  </button>
+                ))}
+                <input
+                  type="number"
+                  min={1}
+                  max={1440}
+                  value={delayMinutes}
+                  onChange={(e) => setDelayMinutes(Math.max(1, Math.min(1440, Number(e.target.value) || 1)))}
+                  style={{ width: 58, padding: '3px 6px', fontSize: 12 }}
+                />
+                <span className="muted-xs">分钟后</span>
+              </div>
+              <div style={{ display: 'flex', gap: 6, alignItems: 'center', justifyContent: 'space-between' }}>
+                <div style={{ display: 'flex', gap: 4 }}>
+                  <button
+                    type="button"
+                    className={`btn-xs ${delayPower ? 'btn-accent' : ''}`}
+                    onClick={() => setDelayPower(true)}
+                  >
+                    {type === 'CURTAIN' ? '拉开' : '开启'}
+                  </button>
+                  <button
+                    type="button"
+                    className={`btn-xs ${!delayPower ? 'btn-accent' : ''}`}
+                    onClick={() => setDelayPower(false)}
+                  >
+                    {type === 'CURTAIN' ? '拉合' : '关闭'}
+                  </button>
+                </div>
+                <button
+                  type="button"
+                  className="btn-xs btn-accent"
+                  disabled={controlDisabled}
+                  onClick={() => {
+                    const cmd: Record<string, unknown> =
+                      type === 'CURTAIN'
+                        ? { position: delayPower ? 100 : 0 }
+                        : type === 'PC_STATION'
+                          ? { power: delayPower, monitorPower: delayPower }
+                          : { power: delayPower }
+                    const actionLabel = type === 'CURTAIN' ? (delayPower ? '拉开' : '拉合') : (delayPower ? '开启' : '关闭')
+                    void onSchedule(device.deviceKey, cmd, delayMinutes * 60, `${delayMinutes}分钟后${actionLabel}${device.name}`)
+                    setDelayOpen(false)
+                  }}
+                >
+                  预约执行
+                </button>
+              </div>
+            </div>
+          )}
         </div>
       )}
 

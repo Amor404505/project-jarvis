@@ -13,6 +13,8 @@ import {
   Zap,
 } from 'lucide-react'
 import { api, subscribeSmartHomeEvents } from '../api'
+import { ToastStack, type ToastItem } from '../components/ToastStack'
+import { applyOptimisticDeviceCommand, mergeDeviceIntoOverview } from '../utils/smartHomeState'
 import type {
   CameraDeviceView,
   EnergyOverviewView,
@@ -45,8 +47,16 @@ export function ControlPanelPage({
   const [selectedRoom, setSelectedRoom] = useState<string>('ALL')
   const [touchLocked, setTouchLocked] = useState(false)
   const [busyKey, setBusyKey] = useState<string | null>(null)
-  const [notice, setNotice] = useState<string | null>(null)
+  const [toasts, setToasts] = useState<ToastItem[]>([])
   const [error, setError] = useState<string | null>(null)
+
+  const pushToast = useCallback((text: string, kind: 'success' | 'error' | 'info' = 'success') => {
+    const id = Date.now() + Math.floor(Math.random() * 1000)
+    setToasts((prev) => [...prev.slice(-2), { id, kind, text }])
+    window.setTimeout(() => {
+      setToasts((prev) => prev.filter((item) => item.id !== id))
+    }, 2600)
+  }, [])
 
   const loadAll = useCallback(async () => {
     try {
@@ -71,8 +81,10 @@ export function ControlPanelPage({
   useEffect(() => {
     void loadAll()
     const unsub = subscribeSmartHomeEvents(
-      (evt) => {
-        if (evt === 'device_updated' || evt === 'scene_activated' || evt === 'ha_synced') {
+      (evt, payload) => {
+        if (evt === 'device_updated' && payload && typeof payload === 'object' && 'deviceKey' in payload) {
+          setOverview((prev) => mergeDeviceIntoOverview(prev, payload as SmartHomeDeviceView))
+        } else if (evt === 'scene_activated' || evt === 'scene_updated' || evt === 'ha_synced') {
           void loadAll()
         }
       },
@@ -109,22 +121,28 @@ export function ControlPanelPage({
 
   async function toggleDevice(device: SmartHomeDeviceView) {
     if (touchLocked || isChild) return
-    setBusyKey(device.deviceKey)
+    const command = { power: !isDeviceOn(device) }
+    const snapshot = overview
+    setOverview((prev) => applyOptimisticDeviceCommand(prev, device.deviceKey, command))
+    setError(null)
     try {
       const res = await api.controlSmartHomeDevice(
         device.deviceKey,
-        { power: !isDeviceOn(device) },
+        command,
         'CONTROL_PANEL'
       )
+      if (res.device) {
+        setOverview((prev) => mergeDeviceIntoOverview(prev, res.device))
+      }
       if (res.requiresApproval || res.pendingActionId) {
         await onPendingActionsChanged()
       }
-      setNotice(res.message || `${device.name} 已切换`)
-      await loadAll()
+      pushToast(res.message || `${device.name} 已切换`, res.requiresApproval ? 'info' : 'success')
     } catch (e) {
-      setError(e instanceof Error ? e.message : '设备控制失败')
-    } finally {
-      setBusyKey(null)
+      setOverview(snapshot)
+      const msg = e instanceof Error ? e.message : '设备控制失败'
+      setError(msg)
+      pushToast(msg, 'error')
     }
   }
 
@@ -136,10 +154,20 @@ export function ControlPanelPage({
       if (res.pendingApprovalCount > 0) {
         await onPendingActionsChanged()
       }
-      setNotice(res.notices?.[0] || `已执行场景：${res.sceneName || scene.name}`)
-      await loadAll()
+      if (Array.isArray(res.updatedDevices)) {
+        setOverview((prev) => {
+          let next = prev
+          for (const d of res.updatedDevices) {
+            next = mergeDeviceIntoOverview(next, d)
+          }
+          return next
+        })
+      }
+      pushToast(res.notices?.[0] || `已执行场景：${res.sceneName || scene.name}`, 'success')
     } catch (e) {
-      setError(e instanceof Error ? e.message : '场景执行失败')
+      const msg = e instanceof Error ? e.message : '场景执行失败'
+      setError(msg)
+      pushToast(msg, 'error')
     } finally {
       setBusyKey(null)
     }
@@ -177,8 +205,8 @@ export function ControlPanelPage({
         </div>
       </header>
 
-      {notice && <div className="cp-banner ok">{notice}</div>}
       {error && <div className="cp-banner err">{error}</div>}
+      <ToastStack toasts={toasts} />
       {isChild && (
         <div className="cp-banner warn">
           当前账号为儿童角色（CHILD）：家居敏感与电源控制已自动只读锁定。

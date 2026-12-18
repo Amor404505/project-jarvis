@@ -9,6 +9,7 @@ export interface DeviceVisualHandle {
   anchorWorldPos: THREE.Vector3
   updateState: (device: SmartHomeDeviceView, lightBoost?: number) => void
   setHighlighted: (highlighted: boolean) => void
+  setCutawayMode?: (cutaway: boolean) => void
   tick?: (dt: number) => void
 }
 
@@ -476,6 +477,7 @@ export function buildDeviceVisual(
   device: SmartHomeDeviceView,
   anchor: DeviceAnchorDef,
   mats: ProceduralMaterialLibrary,
+  allowPointLight = true,
 ): DeviceVisualHandle {
   const group = new THREE.Group()
   group.position.set(anchor.x, anchor.y, anchor.z)
@@ -507,6 +509,7 @@ export function buildDeviceVisual(
   group.add(highlightRing)
 
   let updateState: (d: SmartHomeDeviceView, lightBoost?: number) => void = () => {}
+  let setCutawayMode: ((cutaway: boolean) => void) | undefined
   let tick: ((dt: number) => void) | undefined
 
   if (type === 'LIGHT') {
@@ -516,12 +519,14 @@ export function buildDeviceVisual(
       emissiveIntensity: 0.9,
       roughness: 0.2,
     })
-    const rim = new THREE.Mesh(new THREE.CylinderGeometry(0.26, 0.29, 0.04, 24), metalMat)
-    const shade = new THREE.Mesh(new THREE.CylinderGeometry(0.22, 0.24, 0.06, 24), shadeMat)
-    shade.position.y = -0.02
-    group.add(rim, shade)
+    const fixtureGroup = new THREE.Group()
+    const rim = new THREE.Mesh(new THREE.CylinderGeometry(0.14, 0.16, 0.03, 20), metalMat)
+    const shade = new THREE.Mesh(new THREE.CylinderGeometry(0.12, 0.13, 0.045, 20), shadeMat)
+    shade.position.y = -0.015
+    fixtureGroup.add(rim, shade)
+    group.add(fixtureGroup)
 
-    // 大空间吊顶隐藏式氛围灯带（对齐 MindHouse 吊顶灯槽效果）
+    // 大空间吊顶灯槽（仅在全高墙体/室内模式展示，半剖 Dollhouse 模式下自动隐藏以免悬浮遮挡家具）
     const isMajorRoomLight = new Set([
       'living_main_light',
       'dining_light',
@@ -531,31 +536,43 @@ export function buildDeviceVisual(
     ]).has(device.deviceKey)
 
     let coveMat: THREE.MeshStandardMaterial | null = null
+    let coveGroup: THREE.Group | null = null
     if (isMajorRoomLight) {
+      coveGroup = new THREE.Group()
       coveMat = mats.createStandard({
         color: 0xffe8c2,
         emissive: 0xffc88a,
-        emissiveIntensity: 0.75,
+        emissiveIntensity: 0.65,
         roughness: 0.25,
       })
-      const coveW = device.deviceKey === 'living_main_light' ? 2.6 : 1.7
-      const coveD = device.deviceKey === 'living_main_light' ? 2.4 : 1.5
-      const t = 0.045
+      const coveW = device.deviceKey === 'living_main_light' ? 2.4 : 1.6
+      const coveD = device.deviceKey === 'living_main_light' ? 2.2 : 1.4
+      const t = 0.04
       for (const [bx, bz, bw, bd] of [
         [0, -coveD / 2, coveW, t],
         [0, coveD / 2, coveW, t],
         [-coveW / 2, 0, t, coveD],
         [coveW / 2, 0, t, coveD],
       ]) {
-        const bar = new THREE.Mesh(new THREE.BoxGeometry(bw, 0.03, bd), coveMat)
+        const bar = new THREE.Mesh(new THREE.BoxGeometry(bw, 0.025, bd), coveMat)
         bar.position.set(bx, -0.04, bz)
-        group.add(bar)
+        coveGroup.add(bar)
       }
+      group.add(coveGroup)
     }
 
-    const pointLight = new THREE.PointLight(0xffe8c2, 1.8, 9.6, 1.4)
-    pointLight.position.set(0, -0.35, 0)
-    group.add(pointLight)
+    const pointLight = allowPointLight ? new THREE.PointLight(0xffe8c2, 1.2, 7.6, 1.6) : null
+    if (pointLight) {
+      pointLight.position.set(0, -0.45, 0)
+      group.add(pointLight)
+    }
+
+    setCutawayMode = (cutaway: boolean) => {
+      if (coveGroup) coveGroup.visible = !cutaway
+      // 半剖俯视时把悬浮灯盘缩到极微弱指示点，不遮挡下方沙发/床品；全高模式完整展示灯具
+      fixtureGroup.scale.setScalar(cutaway ? 0.45 : 1.0)
+      fixtureGroup.position.y = cutaway ? -0.32 : 0
+    }
 
     updateState = (d, lightBoost = 1.0) => {
       const st = d.state ?? {}
@@ -567,14 +584,16 @@ export function buildDeviceVisual(
       if (rgbStr && device.deviceKey === 'study_esports_light') {
         color.set(rgbStr)
       }
-      pointLight.color.copy(color)
-      pointLight.intensity = on ? (brightness / 100) * 3.2 * lightBoost : 0
+      if (pointLight) {
+        pointLight.color.copy(color)
+        pointLight.intensity = on ? (brightness / 100) * 1.45 * lightBoost : 0
+      }
       shadeMat.emissive.copy(color)
-      shadeMat.emissiveIntensity = on ? 0.55 + (brightness / 100) * 1.15 : 0.04
+      shadeMat.emissiveIntensity = on ? 0.5 + (brightness / 100) * 0.95 : 0.04
       if (coveMat) {
         coveMat.color.copy(color)
         coveMat.emissive.copy(color)
-        coveMat.emissiveIntensity = on ? 0.45 + (brightness / 100) * 1.05 : 0.02
+        coveMat.emissiveIntensity = on ? 0.4 + (brightness / 100) * 0.85 : 0.02
       }
     }
   } else if (type === 'AC') {
@@ -614,10 +633,13 @@ export function buildDeviceVisual(
     leftPanel.position.set(-0.6, -0.68, 0)
     rightPanel.position.set(0.6, -0.68, 0)
     leftPanel.castShadow = rightPanel.castShadow = true
+    group.add(leftPanel, rightPanel)
 
-    const windowSunFill = new THREE.PointLight(0xdbeafe, 0.4, 5.2, 1.6)
-    windowSunFill.position.set(0, -0.2, -0.45)
-    group.add(leftPanel, rightPanel, windowSunFill)
+    const windowSunFill = allowPointLight ? new THREE.PointLight(0xdbeafe, 0.4, 5.2, 1.6) : null
+    if (windowSunFill) {
+      windowSunFill.position.set(0, -0.2, -0.45)
+      group.add(windowSunFill)
+    }
 
     let targetOpenRatio = 0.5
     let currentOpenRatio = 0.5
@@ -629,7 +651,9 @@ export function buildDeviceVisual(
       rightPanel.scale.x = scaleX
       leftPanel.position.x = -1.05 + scaleX * 0.5
       rightPanel.position.x = 1.05 - scaleX * 0.5
-      windowSunFill.intensity = openRatio * 1.1
+      if (windowSunFill) {
+        windowSunFill.intensity = openRatio * 1.05
+      }
     }
 
     updateState = (d) => {
@@ -771,6 +795,7 @@ export function buildDeviceVisual(
     setHighlighted: (highlighted: boolean) => {
       highlightRingMat.opacity = highlighted ? 0.95 : 0
     },
+    setCutawayMode,
     tick,
   }
 }

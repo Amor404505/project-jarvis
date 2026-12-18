@@ -2,30 +2,43 @@ import { useCallback, useEffect, useMemo, useState } from 'react'
 import {
   Activity,
   Camera,
-  CheckCircle2,
+  Clock,
   Cpu,
+  Edit3,
   Gamepad2,
   Home,
   Layers,
+  Link2,
   Plus,
   RefreshCw,
+  RotateCcw,
   Server,
   ShieldAlert,
   Sparkles,
   Trash2,
+  X,
   Zap,
 } from 'lucide-react'
 import { api, subscribeSmartHomeEvents } from '../api'
 import { DeviceControlPanel } from '../components/DeviceControlPanel'
 import { EnergyDonutCard } from '../components/EnergyDonutCard'
+import { ToastStack, type ToastItem } from '../components/ToastStack'
 import type {
   CameraDeviceView,
   HaConfigView,
+  HaDiscoveredEntityView,
   PendingAction,
+  SceneActionSpec,
+  ScheduledActionView,
   SmartHomeDeviceView,
   SmartHomeOverviewView,
   SmartHomeSceneView,
 } from '../types'
+import {
+  applyOptimisticDeviceCommand,
+  formatCountdown,
+  mergeDeviceIntoOverview,
+} from '../utils/smartHomeState'
 
 interface SmartHomePageProps {
   userRole: string
@@ -35,6 +48,42 @@ interface SmartHomePageProps {
 }
 
 type SmartHomeTab = 'devices' | 'scenes' | 'energy' | 'cameras'
+
+function defaultCommandForDevice(dev?: SmartHomeDeviceView): Record<string, unknown> {
+  if (!dev) return { power: true }
+  const t = dev.deviceType.toUpperCase()
+  if (t === 'CURTAIN') return { position: 100 }
+  if (t === 'AC') return { power: true, mode: 'cool', targetTemp: 25, fanSpeed: 'auto' }
+  if (t === 'LIGHT') return { power: true, brightness: 80, colorTemp: 4000 }
+  if (t === 'FAN') return { power: true, speed: 2 }
+  if (t === 'TV') return { power: true, volume: 28 }
+  if (t === 'PC_STATION') return { power: true, monitorPower: true }
+  return { power: true }
+}
+
+function mapDomainToDeviceType(domain: string): string {
+  switch (domain.toLowerCase()) {
+    case 'light':
+      return 'LIGHT'
+    case 'climate':
+      return 'AC'
+    case 'cover':
+      return 'CURTAIN'
+    case 'fan':
+      return 'FAN'
+    case 'media_player':
+      return 'TV'
+    case 'lock':
+      return 'DOOR_LOCK'
+    case 'camera':
+      return 'CAMERA'
+    case 'sensor':
+    case 'binary_sensor':
+      return 'SENSOR'
+    default:
+      return 'SWITCH'
+  }
+}
 
 export function SmartHomePage({
   userRole,
@@ -46,34 +95,62 @@ export function SmartHomePage({
   const [tab, setTab] = useState<SmartHomeTab>('devices')
   const [overview, setOverview] = useState<SmartHomeOverviewView | null>(null)
   const [cameras, setCameras] = useState<CameraDeviceView[]>([])
+  const [schedules, setSchedules] = useState<ScheduledActionView[]>([])
+  const [nowMs, setNowMs] = useState(() => Date.now())
   const [selectedRoom, setSelectedRoom] = useState<string>('ALL')
   const [loading, setLoading] = useState(true)
   const [busyKey, setBusyKey] = useState<string | null>(null)
-  const [notice, setNotice] = useState<string | null>(null)
+  const [toasts, setToasts] = useState<ToastItem[]>([])
   const [error, setError] = useState<string | null>(null)
   const [sseConnected, setSseConnected] = useState(false)
 
-  // HA 配置弹窗
+  // HA 配置与实体绑定弹窗
   const [haModalOpen, setHaModalOpen] = useState(false)
   const [haConfig, setHaConfig] = useState<HaConfigView | null>(null)
   const [haBaseUrl, setHaBaseUrl] = useState('')
   const [haToken, setHaToken] = useState('')
   const [haEnabled, setHaEnabled] = useState(false)
   const [haBusy, setHaBusy] = useState(false)
+  const [haEntities, setHaEntities] = useState<HaDiscoveredEntityView[]>([])
+  const [haSearch, setHaSearch] = useState('')
+  const [haBindRoomMap, setHaBindRoomMap] = useState<Record<string, string>>({})
 
-  // 新建自定义场景弹窗
+  // 新建/编辑多步场景弹窗
   const [sceneModalOpen, setSceneModalOpen] = useState(false)
-  const [newSceneKey, setNewSceneKey] = useState('')
-  const [newSceneName, setNewSceneName] = useState('')
-  const [newSceneDesc, setNewSceneDesc] = useState('')
-  const [newSceneDeviceKey, setNewSceneDeviceKey] = useState('living_main_light')
-  const [newScenePower, setNewScenePower] = useState(true)
+  const [editingSceneMode, setEditingSceneMode] = useState<'create' | 'edit'>('create')
+  const [sceneKeyInput, setSceneKeyInput] = useState('')
+  const [sceneNameInput, setSceneNameInput] = useState('')
+  const [sceneDescInput, setSceneDescInput] = useState('')
+  const [sceneEnabledInput, setSceneEnabledInput] = useState(true)
+  const [sceneActionsDraft, setSceneActionsDraft] = useState<SceneActionSpec[]>([])
+
+  const pushToast = useCallback((text: string, kind: 'success' | 'error' | 'info' = 'success') => {
+    const id = Date.now() + Math.floor(Math.random() * 1000)
+    setToasts((prev) => [...prev.slice(-2), { id, kind, text }])
+    window.setTimeout(() => {
+      setToasts((prev) => prev.filter((item) => item.id !== id))
+    }, 2800)
+  }, [])
+
+  const loadSchedules = useCallback(async () => {
+    try {
+      const list = await api.smartHomeSchedules('PENDING')
+      setSchedules(list)
+    } catch {
+      // ignore background schedule poll error
+    }
+  }, [])
 
   const loadData = useCallback(async () => {
     try {
-      const [ov, cams] = await Promise.all([api.smartHomeOverview(), api.smartHomeCameras()])
+      const [ov, cams, scheds] = await Promise.all([
+        api.smartHomeOverview(),
+        api.smartHomeCameras(),
+        api.smartHomeSchedules('PENDING').catch(() => [] as ScheduledActionView[]),
+      ])
       setOverview(ov)
       setCameras(cams)
+      setSchedules(scheds)
       setHaConfig(ov.haConfig)
       setError(null)
     } catch (e) {
@@ -86,10 +163,14 @@ export function SmartHomePage({
   useEffect(() => {
     void loadData()
     const unsub = subscribeSmartHomeEvents(
-      (evtName) => {
-        if (
-          evtName === 'device_updated' ||
+      (evtName, payload) => {
+        if (evtName === 'device_updated' && payload && typeof payload === 'object' && 'deviceKey' in payload) {
+          setOverview((prev) => mergeDeviceIntoOverview(prev, payload as SmartHomeDeviceView))
+        } else if (evtName === 'schedule_updated') {
+          void loadSchedules()
+        } else if (
           evtName === 'scene_activated' ||
+          evtName === 'scene_updated' ||
           evtName === 'ha_synced' ||
           evtName === 'approval_required'
         ) {
@@ -99,7 +180,13 @@ export function SmartHomePage({
       (connected) => setSseConnected(connected),
     )
     return unsub
-  }, [loadData])
+  }, [loadData, loadSchedules])
+
+  useEffect(() => {
+    if (schedules.length === 0) return
+    const timer = window.setInterval(() => setNowMs(Date.now()), 1000)
+    return () => window.clearInterval(timer)
+  }, [schedules.length])
 
   const smartHomePending = useMemo(
     () => pendingActions.filter((p) => p.actionType === 'SMART_HOME_SENSITIVE_CONTROL'),
@@ -112,32 +199,92 @@ export function SmartHomePage({
     return devs.filter((d) => d.roomCode === selectedRoom)
   }, [overview, selectedRoom])
 
+  const deviceByKey = useMemo(() => {
+    const map = new Map<string, SmartHomeDeviceView>()
+    for (const d of overview?.devices ?? []) map.set(d.deviceKey, d)
+    return map
+  }, [overview])
+
   async function handleControlDevice(deviceKey: string, command: Record<string, unknown>) {
-    setBusyKey(deviceKey)
+    const snapshot = overview
+    setOverview((prev) => applyOptimisticDeviceCommand(prev, deviceKey, command))
     setError(null)
-    setNotice(null)
     try {
       const res = await api.controlSmartHomeDevice(deviceKey, command, 'WEB_UI')
-      setNotice(res.message)
-      await Promise.all([loadData(), onPendingActionsChanged()])
+      if (res.device) {
+        setOverview((prev) => mergeDeviceIntoOverview(prev, res.device))
+      }
+      if (res.requiresApproval || res.pendingActionId) {
+        await onPendingActionsChanged()
+        pushToast(res.message, 'info')
+      } else {
+        pushToast(res.message, 'success')
+      }
     } catch (e) {
-      setError(e instanceof Error ? e.message : '设备控制失败')
-    } finally {
-      setBusyKey(null)
+      setOverview(snapshot)
+      const msg = e instanceof Error ? e.message : '设备控制失败'
+      setError(msg)
+      pushToast(msg, 'error')
+    }
+  }
+
+  async function handleScheduleDevice(
+    deviceKey: string,
+    command: Record<string, unknown>,
+    delaySeconds: number,
+    reason: string,
+  ) {
+    try {
+      const created = await api.createSmartHomeSchedule({
+        targetType: 'DEVICE',
+        deviceKey,
+        command,
+        delaySeconds,
+        reason,
+        source: 'WEB_UI',
+      })
+      setSchedules((prev) => [...prev, created])
+      pushToast(`已预约「${created.targetName}」延时执行`, 'success')
+    } catch (e) {
+      const msg = e instanceof Error ? e.message : '预约延时任务失败'
+      pushToast(msg, 'error')
+    }
+  }
+
+  async function handleCancelSchedule(id: number) {
+    try {
+      await api.cancelSmartHomeSchedule(id)
+      setSchedules((prev) => prev.filter((item) => item.id !== id))
+      pushToast(`已取消延时任务 #${id}`, 'info')
+    } catch (e) {
+      pushToast(e instanceof Error ? e.message : '取消延时任务失败', 'error')
     }
   }
 
   async function handleActivateScene(scene: SmartHomeSceneView) {
     setBusyKey(scene.sceneKey)
     setError(null)
-    setNotice(null)
     try {
       const res = await api.activateSmartHomeScene(scene.sceneKey, 'WEB_UI')
+      if (Array.isArray(res.updatedDevices)) {
+        setOverview((prev) => {
+          let next = prev
+          for (const dev of res.updatedDevices) {
+            next = mergeDeviceIntoOverview(next, dev)
+          }
+          return next
+        })
+      }
+      if (res.pendingApprovalCount > 0) {
+        await onPendingActionsChanged()
+      }
+      await loadSchedules()
       const extra = res.notices.length > 0 ? `（${res.notices.join('；')}）` : ''
-      setNotice(`场景「${res.sceneName}」已执行 ${res.executedCount}/${res.totalActions} 项动作${extra}`)
-      await Promise.all([loadData(), onPendingActionsChanged()])
+      pushToast(`场景「${res.sceneName}」已执行 ${res.executedCount}/${res.totalActions} 项动作${extra}`, 'success')
     } catch (e) {
-      setError(e instanceof Error ? e.message : '场景执行失败')
+      const msg = e instanceof Error ? e.message : '场景执行失败'
+      setError(msg)
+      pushToast(msg, 'error')
     } finally {
       setBusyKey(null)
     }
@@ -147,10 +294,12 @@ export function SmartHomePage({
     setBusyKey(`pending_${id}`)
     try {
       await api.resolveAction(id, approve)
-      setNotice(approve ? `已批准敏感家居操作 #${id}，设备已执行` : `已拒绝敏感家居操作 #${id}`)
+      pushToast(approve ? `已批准敏感家居操作 #${id}，设备已执行` : `已拒绝敏感家居操作 #${id}`, approve ? 'success' : 'info')
       await Promise.all([loadData(), onPendingActionsChanged()])
     } catch (e) {
-      setError(e instanceof Error ? e.message : '审批处理失败')
+      const msg = e instanceof Error ? e.message : '审批处理失败'
+      setError(msg)
+      pushToast(msg, 'error')
     } finally {
       setBusyKey(null)
     }
@@ -173,10 +322,12 @@ export function SmartHomePage({
       })
       setHaConfig(updated)
       setHaToken('')
-      setNotice('Home Assistant 配置已安全加密保存（Token 仅后端托管）')
+      pushToast('Home Assistant 配置已安全加密保存（Token 仅后端托管）', 'success')
       await loadData()
     } catch (e) {
-      setError(e instanceof Error ? e.message : '保存 HA 配置失败')
+      const msg = e instanceof Error ? e.message : '保存 HA 配置失败'
+      setError(msg)
+      pushToast(msg, 'error')
     } finally {
       setHaBusy(false)
     }
@@ -186,10 +337,10 @@ export function SmartHomePage({
     setHaBusy(true)
     try {
       const res = await api.testSmartHomeHa()
-      setNotice(`HA 探测 [${res.status}]：${res.message}`)
+      pushToast(`HA 探测 [${res.status}]：${res.message}`, res.ok ? 'success' : 'info')
       await loadData()
     } catch (e) {
-      setError(e instanceof Error ? e.message : '测试 HA 连接失败')
+      pushToast(e instanceof Error ? e.message : '测试 HA 连接失败', 'error')
     } finally {
       setHaBusy(false)
     }
@@ -199,46 +350,206 @@ export function SmartHomePage({
     setHaBusy(true)
     try {
       const res = await api.syncSmartHomeHa()
-      setNotice(res.message)
+      pushToast(res.message, res.ok ? 'success' : 'info')
       await loadData()
     } catch (e) {
-      setError(e instanceof Error ? e.message : '同步 HA 状态失败')
+      pushToast(e instanceof Error ? e.message : '同步 HA 状态失败', 'error')
     } finally {
       setHaBusy(false)
     }
   }
 
-  async function handleCreateCustomScene() {
-    if (!newSceneKey.trim() || !newSceneName.trim()) {
+  async function handleDiscoverHaEntities() {
+    setHaBusy(true)
+    try {
+      const list = await api.haDiscoveredEntities()
+      setHaEntities(list)
+      const defaultRoom = overview?.rooms?.[0]?.code ?? 'living_room'
+      setHaBindRoomMap(
+        Object.fromEntries(list.map((item) => [item.entityId, defaultRoom])),
+      )
+      pushToast(`已从 HA 发现 ${list.length} 个可接入实体`, 'success')
+    } catch (e) {
+      pushToast(e instanceof Error ? e.message : '发现 HA 实体失败', 'error')
+    } finally {
+      setHaBusy(false)
+    }
+  }
+
+  async function handleBindHaEntity(entity: HaDiscoveredEntityView) {
+    const roomCode = haBindRoomMap[entity.entityId] || overview?.rooms?.[0]?.code || 'living_room'
+    const safeKey = `ha_${entity.entityId.replace(/[^a-zA-Z0-9_]/g, '_')}`.slice(0, 60)
+    setHaBusy(true)
+    try {
+      await api.createSmartHomeDevice({
+        deviceKey: safeKey,
+        name: entity.friendlyName || entity.entityId,
+        deviceType: mapDomainToDeviceType(entity.domain),
+        roomCode,
+        adapterType: 'HOME_ASSISTANT',
+        haEntityId: entity.entityId,
+        sensitiveControl: entity.domain === 'lock',
+        state: { power: entity.state === 'on' },
+      })
+      pushToast(`已绑定实体 ${entity.entityId} 到房间 ${roomCode}`, 'success')
+      await Promise.all([loadData(), handleDiscoverHaEntities()])
+    } catch (e) {
+      pushToast(e instanceof Error ? e.message : '绑定 HA 实体失败', 'error')
+    } finally {
+      setHaBusy(false)
+    }
+  }
+
+  function openCreateSceneModal() {
+    const defaultDev = overview?.devices?.find((d) => !d.sensitiveControl) ?? overview?.devices?.[0]
+    setEditingSceneMode('create')
+    setSceneKeyInput('')
+    setSceneNameInput('')
+    setSceneDescInput('')
+    setSceneEnabledInput(true)
+    setSceneActionsDraft(
+      defaultDev ? [{ deviceKey: defaultDev.deviceKey, command: defaultCommandForDevice(defaultDev), delaySeconds: null }] : [],
+    )
+    setSceneModalOpen(true)
+  }
+
+  function openEditSceneModal(sc: SmartHomeSceneView) {
+    setEditingSceneMode('edit')
+    setSceneKeyInput(sc.sceneKey)
+    setSceneNameInput(sc.name)
+    setSceneDescInput(sc.description)
+    setSceneEnabledInput(sc.enabled)
+    setSceneActionsDraft(
+      sc.actions.map((a) => ({
+        deviceKey: a.deviceKey,
+        command: { ...(a.command ?? {}) },
+        delaySeconds: a.delaySeconds ?? null,
+      })),
+    )
+    setSceneModalOpen(true)
+  }
+
+  function applyHealthSceneTemplate(template: 'eye_care' | 'healthy_sleep') {
+    setEditingSceneMode('create')
+    if (template === 'eye_care') {
+      setSceneKeyInput('health_eye_care')
+      setSceneNameInput('健康护眼学习模式')
+      setSceneDescInput('调节客厅与书房灯光至 4000K 柔和护眼色温 85% 亮度，空调设为舒适 25°C')
+      setSceneEnabledInput(true)
+      setSceneActionsDraft([
+        { deviceKey: 'living_main_light', command: { power: true, brightness: 85, colorTemp: 4000 }, delaySeconds: null },
+        { deviceKey: 'study_esports_light', command: { power: true, brightness: 80, colorTemp: 4000 }, delaySeconds: null },
+        { deviceKey: 'living_ac', command: { power: true, mode: 'cool', targetTemp: 25, fanSpeed: 'low' }, delaySeconds: null },
+      ])
+    } else {
+      setSceneKeyInput('health_deep_sleep')
+      setSceneNameInput('健康舒睡定时模式')
+      setSceneDescInput('关闭公共照明，主卧调至 26°C 静音舒睡并在 30 分钟后自动关闭主卧灯')
+      setSceneEnabledInput(true)
+      setSceneActionsDraft([
+        { deviceKey: 'living_main_light', command: { power: false }, delaySeconds: null },
+        { deviceKey: 'master_bed_ac', command: { power: true, mode: 'cool', targetTemp: 26, fanSpeed: 'low' }, delaySeconds: null },
+        { deviceKey: 'master_bed_curtain', command: { position: 0 }, delaySeconds: null },
+        { deviceKey: 'master_bed_light', command: { power: false }, delaySeconds: 1800 },
+      ])
+    }
+  }
+
+  function addSceneStep() {
+    const fallbackDev = overview?.devices?.find((d) => !d.sensitiveControl) ?? overview?.devices?.[0]
+    if (!fallbackDev) return
+    setSceneActionsDraft((prev) => [
+      ...prev,
+      { deviceKey: fallbackDev.deviceKey, command: defaultCommandForDevice(fallbackDev), delaySeconds: null },
+    ])
+  }
+
+  function updateSceneStepDevice(idx: number, nextDeviceKey: string) {
+    const dev = deviceByKey.get(nextDeviceKey)
+    setSceneActionsDraft((prev) =>
+      prev.map((step, i) =>
+        i === idx
+          ? { deviceKey: nextDeviceKey, command: defaultCommandForDevice(dev), delaySeconds: step.delaySeconds ?? null }
+          : step,
+      ),
+    )
+  }
+
+  function updateSceneStepCommand(idx: number, patch: Record<string, unknown>) {
+    setSceneActionsDraft((prev) =>
+      prev.map((step, i) =>
+        i === idx ? { ...step, command: { ...step.command, ...patch } } : step,
+      ),
+    )
+  }
+
+  function updateSceneStepDelay(idx: number, delaySec: number | null) {
+    setSceneActionsDraft((prev) =>
+      prev.map((step, i) => (i === idx ? { ...step, delaySeconds: delaySec } : step)),
+    )
+  }
+
+  function removeSceneStep(idx: number) {
+    setSceneActionsDraft((prev) => prev.filter((_, i) => i !== idx))
+  }
+
+  async function handleSaveScene() {
+    if (!sceneKeyInput.trim() || !sceneNameInput.trim()) {
       setError('请填写场景标识与场景名称')
       return
     }
+    if (sceneActionsDraft.length === 0) {
+      setError('请至少添加 1 步联动设备动作')
+      return
+    }
     try {
-      await api.saveSmartHomeScene({
-        sceneKey: newSceneKey.trim(),
-        name: newSceneName.trim(),
-        description: newSceneDesc.trim() || '自定义家庭场景',
-        actions: [{ deviceKey: newSceneDeviceKey, command: { power: newScenePower } }],
-        enabled: true,
+      const saved = await api.saveSmartHomeScene({
+        sceneKey: sceneKeyInput.trim(),
+        name: sceneNameInput.trim(),
+        description: sceneDescInput.trim() || '自定义家庭场景',
+        actions: sceneActionsDraft,
+        enabled: sceneEnabledInput,
+      })
+      setOverview((prev) => {
+        if (!prev) return prev
+        const exists = prev.scenes.some((s) => s.sceneKey === saved.sceneKey)
+        const nextScenes = exists
+          ? prev.scenes.map((s) => (s.sceneKey === saved.sceneKey ? saved : s))
+          : [...prev.scenes, saved]
+        return { ...prev, scenes: nextScenes }
       })
       setSceneModalOpen(false)
-      setNewSceneKey('')
-      setNewSceneName('')
-      setNewSceneDesc('')
-      setNotice('自定义场景已保存')
-      await loadData()
+      pushToast(`场景「${saved.name}」已保存`, 'success')
     } catch (e) {
-      setError(e instanceof Error ? e.message : '保存场景失败')
+      const msg = e instanceof Error ? e.message : '保存场景失败'
+      setError(msg)
+      pushToast(msg, 'error')
+    }
+  }
+
+  async function handleResetPresetScene(sceneKey: string) {
+    try {
+      const restored = await api.resetSmartHomeScene(sceneKey)
+      setOverview((prev) =>
+        prev
+          ? { ...prev, scenes: prev.scenes.map((s) => (s.sceneKey === restored.sceneKey ? restored : s)) }
+          : prev,
+      )
+      pushToast(`系统预设「${restored.name}」已恢复默认设置`, 'info')
+    } catch (e) {
+      pushToast(e instanceof Error ? e.message : '恢复默认失败', 'error')
     }
   }
 
   async function handleDeleteScene(sceneKey: string) {
     try {
       await api.deleteSmartHomeScene(sceneKey)
-      setNotice(`已删除场景 ${sceneKey}`)
-      await loadData()
+      setOverview((prev) =>
+        prev ? { ...prev, scenes: prev.scenes.filter((s) => s.sceneKey !== sceneKey) } : prev,
+      )
+      pushToast(`已删除场景 ${sceneKey}`, 'info')
     } catch (e) {
-      setError(e instanceof Error ? e.message : '删除场景失败')
+      pushToast(e instanceof Error ? e.message : '删除场景失败', 'error')
     }
   }
 
@@ -249,6 +560,12 @@ export function SmartHomePage({
   const energy = overview?.energy
   const rooms = overview?.rooms ?? []
   const scenes = overview?.scenes ?? []
+  const controllableDevices = (overview?.devices ?? []).filter((d) => !d.sensitiveControl && d.deviceType !== 'SENSOR')
+  const filteredHaEntities = haEntities.filter((e) => {
+    const q = haSearch.trim().toLowerCase()
+    if (!q) return true
+    return e.entityId.toLowerCase().includes(q) || e.friendlyName.toLowerCase().includes(q) || e.domain.toLowerCase().includes(q)
+  })
 
   return (
     <div className="sh-page">
@@ -264,7 +581,7 @@ export function SmartHomePage({
             </span>
           </div>
           <p className="page-sub" style={{ marginTop: 4 }}>
-            底层遵循统一设备抽象层（虚拟 IoT 沙盒 + Home Assistant 适配器）；真实硬件采购就位后可零改上层逻辑无缝切换。
+            底层遵循统一设备抽象层（虚拟 IoT 沙盒 + Home Assistant 适配器）；点击开关支持无感乐观响应与延时预约。
           </p>
         </div>
 
@@ -284,12 +601,7 @@ export function SmartHomePage({
       </div>
 
       {error && <div className="error-banner">{error}</div>}
-      {notice && (
-        <div className="notice-banner">
-          <CheckCircle2 size={15} />
-          <span>{notice}</span>
-        </div>
-      )}
+      <ToastStack toasts={toasts} />
 
       {smartHomePending.length > 0 && (
         <div className="sh-approval-strip">
@@ -329,6 +641,33 @@ export function SmartHomePage({
                     {isAdmin ? '拒绝' : '撤销'}
                   </button>
                 </div>
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
+
+      {schedules.length > 0 && (
+        <div className="sh-schedule-strip">
+          <div style={{ display: 'flex', alignItems: 'center', gap: 6, fontWeight: 600, fontSize: 13 }}>
+            <Clock size={15} color="#38bdf8" />
+            <span>待执行延时控制队列（{schedules.length} 项）</span>
+          </div>
+          <div className="sh-schedule-pills">
+            {schedules.map((sch) => (
+              <div key={sch.id} className="sh-schedule-pill">
+                <span>
+                  <strong>{sch.targetName}</strong> · {formatCountdown(sch.executeAt, nowMs)}后执行
+                  {sch.reason ? `（${sch.reason}）` : ''}
+                </span>
+                <button
+                  type="button"
+                  className="icon-btn"
+                  title="取消该延时任务"
+                  onClick={() => void handleCancelSchedule(sch.id)}
+                >
+                  <X size={13} />
+                </button>
               </div>
             ))}
           </div>
@@ -410,6 +749,7 @@ export function SmartHomePage({
                   device={dev}
                   busy={busyKey === dev.deviceKey}
                   onControl={handleControlDevice}
+                  onSchedule={handleScheduleDevice}
                 />
               </div>
             ))}
@@ -419,12 +759,14 @@ export function SmartHomePage({
 
       {tab === 'scenes' && (
         <div className="sh-scenes-section">
-          <div className="card-row" style={{ marginBottom: 12 }}>
-            <span className="muted-xs">预设 8 大生活与电竞房联动场景，支持一键批量下发并自动跳过/拦截敏感设备</span>
+          <div className="card-row" style={{ marginBottom: 12, flexWrap: 'wrap', gap: 8 }}>
+            <span className="muted-xs">支持修改任意预设或自定义场景的多设备参数与单步延时；可一键创建健康护眼/舒睡场景</span>
             {isAdmin && (
-              <button type="button" className="btn-secondary" onClick={() => setSceneModalOpen(true)}>
-                <Plus size={14} /> 新建自定义场景
-              </button>
+              <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+                <button type="button" className="btn-secondary" onClick={openCreateSceneModal}>
+                  <Plus size={14} /> 新建自定义场景
+                </button>
+              </div>
             )}
           </div>
           <div className="sh-scene-grid">
@@ -434,7 +776,7 @@ export function SmartHomePage({
                 className={`sh-scene-card ${sc.sceneKey === 'esports_mode' ? 'sh-scene-highlight' : ''}`}
               >
                 <div className="card-row">
-                  <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
                     {sc.sceneKey === 'esports_mode' ? <Gamepad2 size={18} color="#38bdf8" /> : <Home size={18} color="#60a5fa" />}
                     <strong>{sc.name}</strong>
                     {sc.systemPreset ? (
@@ -442,16 +784,38 @@ export function SmartHomePage({
                     ) : (
                       <span className="badge badge-success">自定义</span>
                     )}
+                    {!sc.enabled && <span className="badge badge-warn">已停用</span>}
                   </div>
-                  {!sc.systemPreset && isAdmin && (
-                    <button
-                      type="button"
-                      className="icon-btn"
-                      title="删除场景"
-                      onClick={() => void handleDeleteScene(sc.sceneKey)}
-                    >
-                      <Trash2 size={14} />
-                    </button>
+                  {isAdmin && (
+                    <div style={{ display: 'flex', gap: 4 }}>
+                      <button
+                        type="button"
+                        className="icon-btn"
+                        title="编辑场景设置"
+                        onClick={() => openEditSceneModal(sc)}
+                      >
+                        <Edit3 size={14} />
+                      </button>
+                      {sc.systemPreset ? (
+                        <button
+                          type="button"
+                          className="icon-btn"
+                          title="恢复系统预设默认"
+                          onClick={() => void handleResetPresetScene(sc.sceneKey)}
+                        >
+                          <RotateCcw size={14} />
+                        </button>
+                      ) : (
+                        <button
+                          type="button"
+                          className="icon-btn"
+                          title="删除场景"
+                          onClick={() => void handleDeleteScene(sc.sceneKey)}
+                        >
+                          <Trash2 size={14} />
+                        </button>
+                      )}
+                    </div>
                   )}
                 </div>
                 <p className="muted-xs" style={{ margin: '8px 0 12px', lineHeight: 1.5 }}>
@@ -462,7 +826,7 @@ export function SmartHomePage({
                   <button
                     type="button"
                     className="btn-sm btn-accent"
-                    disabled={busyKey === sc.sceneKey}
+                    disabled={!sc.enabled || busyKey === sc.sceneKey}
                     onClick={() => void handleActivateScene(sc)}
                   >
                     {busyKey === sc.sceneKey ? '执行中...' : '立即执行'}
@@ -581,11 +945,17 @@ export function SmartHomePage({
 
       {haModalOpen && (
         <div className="modal-backdrop">
-          <div className="modal-card">
-            <h3 style={{ marginTop: 0 }}>Home Assistant 底层中枢接入配置（仅 ADMIN）</h3>
+          <div className="modal-card modal-card-wide">
+            <h3 style={{ marginTop: 0 }}>Home Assistant 底层中枢与实体家电接入（仅 ADMIN）</h3>
             <p className="muted-xs">
-              Long-Lived Access Token 使用后端 AES-GCM 加密托管，永不回显至前端。未启用时默认运行虚拟 IoT 沙盒。
+              Long-Lived Access Token 使用后端 AES-GCM 加密托管，永不回显至前端。后期购买新家电后，按下方 4 步即可一键接管：
             </p>
+            <div className="ha-guide-box">
+              <div>1. 购买支持 Matter / Zigbee / 米家（Xiaomi Home）或 Aqara 的家电并在 Home Assistant 配网；</div>
+              <div>2. 在 HA 左下角头像 →「安全」→ 生成「长期访问令牌」，填入下方并保存；</div>
+              <div>3. 点击「测试连接」验证连通性；</div>
+              <div>4. 点击「发现 HA 实体」拉取新家电，选择所属房间后一键绑定即可。</div>
+            </div>
             <label className="field">
               <span>Home Assistant URL（例如 http://192.168.1.50:8123）</span>
               <input value={haBaseUrl} onChange={(e) => setHaBaseUrl(e.target.value)} placeholder="http://192.168.1.50:8123" />
@@ -601,64 +971,249 @@ export function SmartHomePage({
                 placeholder="输入新的长效访问令牌"
               />
             </label>
-            <label style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 14, fontSize: 13 }}>
+            <label style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 12, fontSize: 13 }}>
               <input type="checkbox" checked={haEnabled} onChange={(e) => setHaEnabled(e.target.checked)} />
               启用 Home Assistant 真实设备适配器
             </label>
-            <div style={{ display: 'flex', gap: 8, justifyContent: 'flex-end', flexWrap: 'wrap' }}>
+            <div style={{ display: 'flex', gap: 8, justifyContent: 'flex-end', flexWrap: 'wrap', marginBottom: 12 }}>
               <button type="button" className="btn-secondary" disabled={haBusy} onClick={() => void handleTestHa()}>
                 测试连接
               </button>
               <button type="button" className="btn-secondary" disabled={haBusy} onClick={() => void handleSyncHa()}>
                 同步实体状态
               </button>
-              <button type="button" className="btn-secondary" onClick={() => setHaModalOpen(false)}>
-                关闭
+              <button type="button" className="btn-secondary" disabled={haBusy} onClick={() => void handleDiscoverHaEntities()}>
+                <Link2 size={14} /> 发现 HA 实体
               </button>
               <button type="button" className="btn-primary" style={{ width: 'auto' }} disabled={haBusy} onClick={() => void handleSaveHa()}>
                 保存配置
               </button>
+              <button type="button" className="btn-secondary" onClick={() => setHaModalOpen(false)}>
+                关闭
+              </button>
             </div>
+
+            {haEntities.length > 0 && (
+              <div className="ha-entity-discover">
+                <div className="card-row" style={{ marginBottom: 8 }}>
+                  <strong>发现可接入 HA 实体（{filteredHaEntities.length}）</strong>
+                  <input
+                    value={haSearch}
+                    onChange={(e) => setHaSearch(e.target.value)}
+                    placeholder="筛选 entity_id 或名称..."
+                    style={{ maxWidth: 220 }}
+                  />
+                </div>
+                <div className="ha-entity-list">
+                  {filteredHaEntities.map((ent) => (
+                    <div key={ent.entityId} className="ha-entity-row">
+                      <div>
+                        <div>
+                          <strong>{ent.friendlyName}</strong> <span className="badge">{ent.domain}</span>
+                        </div>
+                        <div className="muted-xs">
+                          <code>{ent.entityId}</code> · 当前：{ent.state}
+                          {ent.alreadyBound && ` · 已绑定(${ent.boundDeviceKey})`}
+                        </div>
+                      </div>
+                      {!ent.alreadyBound ? (
+                        <div style={{ display: 'flex', gap: 6, alignItems: 'center' }}>
+                          <select
+                            value={haBindRoomMap[ent.entityId] ?? 'living_room'}
+                            onChange={(e) => setHaBindRoomMap((prev) => ({ ...prev, [ent.entityId]: e.target.value }))}
+                          >
+                            {rooms.map((r) => (
+                              <option key={r.code} value={r.code}>{r.name}</option>
+                            ))}
+                          </select>
+                          <button type="button" className="btn-xs btn-accent" disabled={haBusy} onClick={() => void handleBindHaEntity(ent)}>
+                            绑定接入
+                          </button>
+                        </div>
+                      ) : (
+                        <span className="badge badge-success">已接入</span>
+                      )}
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
           </div>
         </div>
       )}
 
       {sceneModalOpen && (
         <div className="modal-backdrop">
-          <div className="modal-card">
-            <h3 style={{ marginTop: 0 }}>新建自定义场景</h3>
+          <div className="modal-card modal-card-wide">
+            <div className="card-row" style={{ marginBottom: 10 }}>
+              <h3 style={{ margin: 0 }}>{editingSceneMode === 'edit' ? `修改场景设置：${sceneNameInput}` : '新建自定义家庭场景'}</h3>
+              {editingSceneMode === 'create' && (
+                <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+                  <button type="button" className="btn-xs" onClick={() => applyHealthSceneTemplate('eye_care')}>
+                    套用「护眼学习」模板
+                  </button>
+                  <button type="button" className="btn-xs" onClick={() => applyHealthSceneTemplate('healthy_sleep')}>
+                    套用「健康舒睡」模板
+                  </button>
+                </div>
+              )}
+            </div>
+            <div className="scene-meta-grid">
+              <label className="field">
+                <span>场景标识（英文/数字/下划线）</span>
+                <input
+                  value={sceneKeyInput}
+                  disabled={editingSceneMode === 'edit'}
+                  onChange={(e) => setSceneKeyInput(e.target.value)}
+                  placeholder="health_eye_care"
+                />
+              </label>
+              <label className="field">
+                <span>场景名称</span>
+                <input value={sceneNameInput} onChange={(e) => setSceneNameInput(e.target.value)} placeholder="健康护眼模式" />
+              </label>
+            </div>
             <label className="field">
-              <span>场景标识（英文/数字/下划线）</span>
-              <input value={newSceneKey} onChange={(e) => setNewSceneKey(e.target.value)} placeholder="night_reading" />
+              <span>场景描述</span>
+              <input value={sceneDescInput} onChange={(e) => setSceneDescInput(e.target.value)} placeholder="调节灯光亮度与空调温度..." />
             </label>
-            <label className="field">
-              <span>场景名称</span>
-              <input value={newSceneName} onChange={(e) => setNewSceneName(e.target.value)} placeholder="夜读模式" />
+            <label style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 12, fontSize: 13 }}>
+              <input type="checkbox" checked={sceneEnabledInput} onChange={(e) => setSceneEnabledInput(e.target.checked)} />
+              启用该场景
             </label>
-            <label className="field">
-              <span>描述</span>
-              <input value={newSceneDesc} onChange={(e) => setNewSceneDesc(e.target.value)} placeholder="开启书房氛围灯" />
-            </label>
-            <label className="field">
-              <span>联动设备</span>
-              <select value={newSceneDeviceKey} onChange={(e) => setNewSceneDeviceKey(e.target.value)}>
-                {(overview?.devices ?? []).map((d) => (
-                  <option key={d.deviceKey} value={d.deviceKey}>
-                    {d.name} ({d.deviceKey})
-                  </option>
-                ))}
-              </select>
-            </label>
-            <label style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 14, fontSize: 13 }}>
-              <input type="checkbox" checked={newScenePower} onChange={(e) => setNewScenePower(e.target.checked)} />
-              目标电源状态：开启
-            </label>
-            <div style={{ display: 'flex', gap: 8, justifyContent: 'flex-end' }}>
+
+            <div className="card-row" style={{ marginBottom: 8 }}>
+              <strong style={{ fontSize: 13 }}>联动设备动作序列（{sceneActionsDraft.length} 步）</strong>
+              <button type="button" className="btn-xs btn-accent" onClick={addSceneStep}>
+                <Plus size={12} /> 添加联动设备
+              </button>
+            </div>
+
+            <div className="scene-steps-list">
+              {sceneActionsDraft.map((step, idx) => {
+                const dev = deviceByKey.get(step.deviceKey)
+                const dtype = dev?.deviceType.toUpperCase() ?? 'SWITCH'
+                const cmd = step.command ?? {}
+                return (
+                  <div key={`${step.deviceKey}_${idx}`} className="scene-step-row">
+                    <select
+                      value={step.deviceKey}
+                      onChange={(e) => updateSceneStepDevice(idx, e.target.value)}
+                    >
+                      {controllableDevices.map((d) => (
+                        <option key={d.deviceKey} value={d.deviceKey}>
+                          {d.name} ({d.deviceKey})
+                        </option>
+                      ))}
+                    </select>
+
+                    <div className="scene-step-params">
+                      {dtype === 'CURTAIN' ? (
+                        <label className="scene-inline-field">
+                          <span>开合 %</span>
+                          <input
+                            type="number"
+                            min={0}
+                            max={100}
+                            value={Number(cmd.position ?? 100)}
+                            onChange={(e) => updateSceneStepCommand(idx, { position: Math.max(0, Math.min(100, Number(e.target.value) || 0)) })}
+                            style={{ width: 64 }}
+                          />
+                        </label>
+                      ) : (
+                        <label className="scene-inline-field">
+                          <input
+                            type="checkbox"
+                            checked={Boolean(cmd.power ?? true)}
+                            onChange={(e) => updateSceneStepCommand(idx, { power: e.target.checked })}
+                          />
+                          <span>{Boolean(cmd.power ?? true) ? '开启' : '关闭'}</span>
+                        </label>
+                      )}
+
+                      {dtype === 'LIGHT' && Boolean(cmd.power ?? true) && (
+                        <>
+                          <label className="scene-inline-field">
+                            <span>亮度%</span>
+                            <input
+                              type="number"
+                              min={1}
+                              max={100}
+                              value={Number(cmd.brightness ?? 80)}
+                              onChange={(e) => updateSceneStepCommand(idx, { brightness: Math.max(1, Math.min(100, Number(e.target.value) || 80)) })}
+                              style={{ width: 58 }}
+                            />
+                          </label>
+                          <label className="scene-inline-field">
+                            <span>色温K</span>
+                            <input
+                              type="number"
+                              min={2700}
+                              max={6500}
+                              step={100}
+                              value={Number(cmd.colorTemp ?? 4000)}
+                              onChange={(e) => updateSceneStepCommand(idx, { colorTemp: Number(e.target.value) || 4000 })}
+                              style={{ width: 68 }}
+                            />
+                          </label>
+                        </>
+                      )}
+
+                      {dtype === 'AC' && Boolean(cmd.power ?? true) && (
+                        <>
+                          <select
+                            value={String(cmd.mode ?? 'cool')}
+                            onChange={(e) => updateSceneStepCommand(idx, { mode: e.target.value })}
+                          >
+                            <option value="cool">制冷</option>
+                            <option value="heat">制热</option>
+                            <option value="fan">送风</option>
+                            <option value="dry">除湿</option>
+                          </select>
+                          <label className="scene-inline-field">
+                            <span>°C</span>
+                            <input
+                              type="number"
+                              min={16}
+                              max={30}
+                              value={Number(cmd.targetTemp ?? 25)}
+                              onChange={(e) => updateSceneStepCommand(idx, { targetTemp: Math.max(16, Math.min(30, Number(e.target.value) || 25)) })}
+                              style={{ width: 54 }}
+                            />
+                          </label>
+                        </>
+                      )}
+
+                      <label className="scene-inline-field" title="可选延时秒数（留空或 0 表示立即执行）">
+                        <span>延时(秒)</span>
+                        <input
+                          type="number"
+                          min={0}
+                          max={86400}
+                          value={step.delaySeconds ?? 0}
+                          onChange={(e) => {
+                            const val = Number(e.target.value) || 0
+                            updateSceneStepDelay(idx, val > 0 ? val : null)
+                          }}
+                          style={{ width: 66 }}
+                        />
+                      </label>
+                    </div>
+
+                    <button type="button" className="icon-btn" title="移除该步骤" onClick={() => removeSceneStep(idx)}>
+                      <Trash2 size={14} />
+                    </button>
+                  </div>
+                )
+              })}
+            </div>
+
+            <div style={{ display: 'flex', gap: 8, justifyContent: 'flex-end', marginTop: 14 }}>
               <button type="button" className="btn-secondary" onClick={() => setSceneModalOpen(false)}>
                 取消
               </button>
-              <button type="button" className="btn-primary" style={{ width: 'auto' }} onClick={() => void handleCreateCustomScene()}>
-                保存场景
+              <button type="button" className="btn-primary" style={{ width: 'auto' }} onClick={() => void handleSaveScene()}>
+                保存场景设置
               </button>
             </div>
           </div>

@@ -44,6 +44,7 @@
 | T-038, T-048, T-055 | M6 服务器部署/备份/更新 | `deploy/prod-win10/`（参数化 `-RuntimeRoot`、启停/自启/看门狗）、`backup-jarvis.ps1`+`restore-jarvis.ps1` 真库备份恢复演练、`SystemVersionController` 更新接口、`deploy/docker/` 迁移包 | `@devops` + `@backend` + `@qa` | `M5` | `deploy/prod-win10/`、`deploy/docker/`、`server/` | **已完成并提交（`1b7bfb3`/`407e9a4`/`2c6fb8d`；Docker 标 `CODE_COMPLETE`）** | AST 10 脚本 PASS、临时库真备份恢复 `2:m6-drill-alpha,m6-drill-beta` PASS、`M6SystemVersionTests` PASS |
 | T-056 | M7 多家庭与插件架构 | `V20261217_05` 迁移、多家庭创建/单次邀请/角色治理与跨家庭数据/预算隔离、`PluginRegistryController` 模块化启停、自定义扩展插件与 Web 前端一致性控制台 | `@backend` + `@frontend` + `@qa` | `M6` | `docs/db/`、`server/`、`web/src/` | **已验收并收尾（`80523ca`/`9c1bc7a` + M7 收尾 Commit）** | `M7PlatformPluginTests`、`pluginState.test.ts` 与全栈 5 模块回归 PASS + **GO** |
 | 3D-EVAL, FINAL-DOCS | 阶段 6（收官） | 独立目录 `research/3d-visual-evaluation/` 核验 9+4 个 3D 开源项目、`3D-ENGINE-VISUAL-UPGRADE-EVALUATION.md`（保持 `T-050 = DEFERRED`）+ 第十六章全套总交付文档 | Coordinator + `@research` + `@verifier` | `M7` | `research/`、`docs/`（禁改 `web/src/home3d/`） | **已提交（`057dde7`/`87bfe0f`；3D 浏览器截屏因 429 配额标 `PARTIAL`）** | `server` 59/59、`pytest` 71/71、`web` 8/8、`mobile` 3/3、`desktop` 5/5、`home3d/` 零改动 |
+| P-HOME-3D | 体验驱动专项增强 | 基于真实四室两厅两卫 130.1㎡ 户型重构 Home 3D 视觉表现与流畅度，落盘 `UnifiedHouseModel` v2、后端版本历史/409 乐观锁、Adaptive/High-Balanced-Tablet 分档与轻量“户型与同步”抽屉 | `@backend` + `@frontend` + `@qa` + `@verifier` | `M7` | `docs/db/`、`server/.../smarthome/`、`web/src/`、`docs/contracts/`（零改参考仓） | **已验收（Verifier GO）并纳入阶段性统一提交（不 push）** | `mvn test` 63/63、`web` 13/13、Chrome CDP 实测与 6 截图 + **GO** |
 
 ### 2.1 M2.5 收口遗留与后续观察（已转入 `docs/product/FEATURE_TRACEABILITY.md`）
 - **`T-024` 观察项 1（已修复）**：`web/src/pages/ModelsPage.tsx` 场景路由“保存策略”按钮已补充 `disabled={!isAdmin || isSaving}`。
@@ -60,6 +61,10 @@
 ## 4. 最近交接摘要（完整历史见归档）
 
 > 历史全量交接（`T-001`–`T-022`）见 [HANDOFF_ARCHIVE_T004_T022.md](./context/archive/HANDOFF_ARCHIVE_T004_T022.md)。本节仅保留最近 2 轮精简交接。
+
+### 2026-12-18｜P-HOME-3D｜Home 3D 高精度视觉升级、交互性能优化与统一户型同步（已验收 Verifier GO，纳入阶段性提交）
+- **交付范围**：`V20261218_01` 户型历史版本表、`SmartHomeService`/`Controller` 乐观锁（409）与版本恢复/设备绑定同步接口、`FloorPlanVersionSyncTests`、`web/public/floorplans/real-4br-spec.json`、统一数据模型 `jarvis.house.v2` 与闭环多边形求解器、`Home3DEngine`（正交默认视角/拖拽跳过 Raycast/静态阴影烘焙/动态降载）、高精家具与 `Adaptive` 主题、轻量“户型与同步”抽屉，以及 `M07-M08` 跨端契约同步。
+- **实测证据**：`mvn.cmd test` 63/63 PASS、`web build + test` 13/13 PASS、`pytest` 73/73 PASS；真实 Chrome CDP（`AMD Radeon RX 6600 XT`，0 console errors）桌面 High/Balanced 持续拖拽 120 FPS、模拟平板 CPU 4× 拖拽 67.8 FPS / 触摸 56.2 FPS（P5 22.6–29.5 FPS，DrawCalls 344–406 已诚实披露）、10 轮进出 GPU 资源 `geometries 360->360`/`textures 17->17`、同步 A–F 全通与 6 视角真机截图留证；独立 Verifier **GO**，已按用户授权纳入本地阶段性提交（不 push）。
 
 ### 2026-12-15｜全项目连续性审计、定点修订与路线图重建（待审阅）
 - **交付范围**：新建并修订 `docs/product/` 下 5 份核心文档（[PROJECT_CONTINUITY_REGISTER.md](./product/PROJECT_CONTINUITY_REGISTER.md)、[PRODUCT_FEATURE_CATALOG.md](./product/PRODUCT_FEATURE_CATALOG.md)、[FEATURE_COMPLETION_MATRIX.md](./product/FEATURE_COMPLETION_MATRIX.md)、[PRODUCT_ROADMAP.md](./product/PRODUCT_ROADMAP.md)、[FEATURE_TRACEABILITY.md](./product/FEATURE_TRACEABILITY.md)），并同步更新 `CURRENT_STATE.md`、`CONTEXT_INDEX.md` 与本文件至 `4469a16` 基线。

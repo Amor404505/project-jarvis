@@ -159,7 +159,7 @@ public class PluginRegistryService {
         }
         record SeedSpec(String key, String name, String cat, String desc, List<String> perms, List<String> tools) {}
         List<SeedSpec> seeds = List.of(
-                new SeedSpec("smart-home", "智能家居中枢", "IOT", "虚拟设备/Home Assistant/场景与能源管理模块", List.of("IOT_READ", "IOT_CONTROL", "APPROVAL_GATE"), List.of("list_smart_home_devices", "control_smart_home_device", "activate_smart_home_scene")),
+                new SeedSpec("smart-home", "智能家居中枢", "IOT", "虚拟设备/Home Assistant/场景与能源管理模块", List.of("IOT_READ", "IOT_CONTROL", "APPROVAL_GATE"), List.of("list_smart_home_devices", "control_smart_home_device", "activate_smart_home_scene", "schedule_smart_home_action", "list_smart_home_schedules", "cancel_smart_home_schedule")),
                 new SeedSpec("knowledge-base", "文档知识库", "RAG", "文档上传解析、分类预览与 Qdrant+BM25+Rerank 检索", List.of("KB_READ", "KB_WRITE"), List.of("search_knowledge")),
                 new SeedSpec("voice-hub", "全双工语音中枢", "VOICE", "可替换双引擎语音输入、连续对话与播报打断", List.of("MIC_USER_CONSENT", "AUDIO_OUT"), List.of()),
                 new SeedSpec("desktop-pet", "桌面宠物伴侣", "DESKTOP", "自然轮廓透明悬浮桌面小狗框架（8 态联动）", List.of("UI_OVERLAY"), List.of()),

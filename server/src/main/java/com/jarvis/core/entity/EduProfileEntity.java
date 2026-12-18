@@ -29,6 +29,9 @@ public class EduProfileEntity {
     @Column(name = "grade_level", nullable = false, length = 32)
     private String gradeLevel = "三年级";
 
+    @Column(name = "semester", nullable = false, length = 16)
+    private String semester = "UPPER";
+
     @Column(name = "daily_limit_minutes", nullable = false)
     private int dailyLimitMinutes = 45;
 
@@ -37,6 +40,9 @@ public class EduProfileEntity {
 
     @Column(name = "safe_mode_enforced", nullable = false)
     private boolean safeModeEnforced = true;
+
+    @Column(name = "pet_stars", nullable = false)
+    private int petStars = 0;
 
     @Column(name = "created_at", nullable = false)
     private Instant createdAt = Instant.now();
@@ -48,6 +54,7 @@ public class EduProfileEntity {
     protected void onCreate() {
         Instant now = Instant.now();
         if (this.familyId == null || this.familyId <= 0) this.familyId = 1L;
+        if (this.semester == null || this.semester.isBlank()) this.semester = "UPPER";
         if (this.createdAt == null) this.createdAt = now;
         if (this.updatedAt == null) this.updatedAt = now;
     }
@@ -68,12 +75,16 @@ public class EduProfileEntity {
     public void setAgeYears(int ageYears) { this.ageYears = ageYears; }
     public String getGradeLevel() { return gradeLevel; }
     public void setGradeLevel(String gradeLevel) { this.gradeLevel = gradeLevel; }
+    public String getSemester() { return semester; }
+    public void setSemester(String semester) { this.semester = (semester != null && !semester.isBlank()) ? semester : "UPPER"; }
     public int getDailyLimitMinutes() { return dailyLimitMinutes; }
     public void setDailyLimitMinutes(int dailyLimitMinutes) { this.dailyLimitMinutes = dailyLimitMinutes; }
     public int getUsedTodayMinutes() { return usedTodayMinutes; }
     public void setUsedTodayMinutes(int usedTodayMinutes) { this.usedTodayMinutes = usedTodayMinutes; }
     public boolean isSafeModeEnforced() { return safeModeEnforced; }
     public void setSafeModeEnforced(boolean safeModeEnforced) { this.safeModeEnforced = safeModeEnforced; }
+    public int getPetStars() { return petStars; }
+    public void setPetStars(int petStars) { this.petStars = Math.max(0, petStars); }
     public Instant getCreatedAt() { return createdAt; }
     public Instant getUpdatedAt() { return updatedAt; }
 }

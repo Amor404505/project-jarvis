@@ -16,6 +16,7 @@ import com.jarvis.core.smarthome.entity.*;
 import com.jarvis.core.smarthome.repository.*;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
+import org.springframework.context.annotation.Lazy;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -50,6 +51,8 @@ public class SmartHomeService {
     private final Path floorPlanStorageDir;
     private InfraredDeviceAdapter infraredDeviceAdapter;
     private SmartHomeEnergySnapshotRepository energySnapshotRepository;
+    private SmartHomeScheduleService scheduleService;
+    private HomeFloorPlanVersionRepository floorPlanVersionRepository;
 
     @Autowired(required = false)
     public void setInfraredDeviceAdapter(InfraredDeviceAdapter infraredDeviceAdapter) {
@@ -59,6 +62,16 @@ public class SmartHomeService {
     @Autowired(required = false)
     public void setEnergySnapshotRepository(SmartHomeEnergySnapshotRepository energySnapshotRepository) {
         this.energySnapshotRepository = energySnapshotRepository;
+    }
+
+    @Autowired(required = false)
+    public void setScheduleService(@Lazy SmartHomeScheduleService scheduleService) {
+        this.scheduleService = scheduleService;
+    }
+
+    @Autowired(required = false)
+    public void setFloorPlanVersionRepository(HomeFloorPlanVersionRepository floorPlanVersionRepository) {
+        this.floorPlanVersionRepository = floorPlanVersionRepository;
     }
 
     public SmartHomeService(
@@ -379,7 +392,32 @@ public class SmartHomeService {
         if (req.enabled() != null) entity.setEnabled(req.enabled());
         entity = sceneRepository.save(entity);
         auditService.record(user.userId(), user.username(), "SMART_HOME_SCENE_SAVE", "LOW", key);
-        return toSceneView(entity);
+        SmartHomeSceneView view = toSceneView(entity);
+        eventBroker.publish("scene_updated", view);
+        return view;
+    }
+
+    @Transactional
+    public SmartHomeSceneView resetPresetScene(UserPrincipal user, String sceneKey) {
+        requireAdmin(user);
+        String key = sceneKey != null ? sceneKey.trim() : "";
+        SmartHomeSceneEntity presetDefault = seedService.buildDefaultPresetScenes().stream()
+                .filter(s -> s.getSceneKey().equals(key))
+                .findFirst()
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "不存在该系统预设场景：" + key));
+        SmartHomeSceneEntity existing = sceneRepository.findBySceneKey(key).orElseGet(SmartHomeSceneEntity::new);
+        existing.setSceneKey(presetDefault.getSceneKey());
+        existing.setName(presetDefault.getName());
+        existing.setDescription(presetDefault.getDescription());
+        existing.setIcon(presetDefault.getIcon());
+        existing.setActionsJson(presetDefault.getActionsJson());
+        existing.setEnabled(true);
+        existing.setSystemPreset(true);
+        existing = sceneRepository.save(existing);
+        auditService.record(user.userId(), user.username(), "SMART_HOME_SCENE_RESET", "LOW", key);
+        SmartHomeSceneView view = toSceneView(existing);
+        eventBroker.publish("scene_updated", view);
+        return view;
     }
 
     @Transactional
@@ -392,6 +430,7 @@ public class SmartHomeService {
         }
         sceneRepository.delete(scene);
         auditService.record(user.userId(), user.username(), "SMART_HOME_SCENE_DELETE", "LOW", sceneKey);
+        eventBroker.publish("scene_updated", Map.of("sceneKey", sceneKey, "deleted", true));
     }
 
     @Transactional
@@ -415,6 +454,27 @@ public class SmartHomeService {
             SmartHomeDeviceEntity targetDevice = opt.get();
             if (!targetDevice.isEnabled() || !targetDevice.isOnline() || "OFFLINE".equalsIgnoreCase(targetDevice.getDeviceStatus())) {
                 notices.add("设备「" + targetDevice.getName() + "」当前离线或停用，已跳过");
+                continue;
+            }
+            if (spec.delaySeconds() != null && spec.delaySeconds() > 0 && scheduleService != null) {
+                try {
+                    scheduleService.scheduleAction(
+                            user,
+                            new ScheduledActionCreateRequest(
+                                    "DEVICE",
+                                    spec.deviceKey(),
+                                    null,
+                                    spec.command(),
+                                    spec.delaySeconds(),
+                                    null,
+                                    "场景「" + scene.getName() + "」延时联动",
+                                    source != null ? source : "SCENE"
+                            )
+                    );
+                    notices.add("设备「" + targetDevice.getName() + "」将在 " + spec.delaySeconds() + " 秒后延时执行");
+                } catch (Exception ex) {
+                    notices.add("设备「" + targetDevice.getName() + "」延时预约未创建：" + ex.getMessage());
+                }
                 continue;
             }
             DeviceControlResult res = controlDevice(
@@ -678,6 +738,50 @@ public class SmartHomeService {
         return new HaProbeResult(true, "CONNECTED", cfg.getLastSyncMessage(), synced);
     }
 
+    @Transactional(readOnly = true)
+    public List<HaDiscoveredEntityView> listHaDiscoveredEntities(UserPrincipal user) {
+        requireAdmin(user);
+        SmartHomeHaConfigEntity cfg = haConfigRepository.findTopByOrderByIdAsc().orElseGet(SmartHomeHaConfigEntity::new);
+        if (!cfg.isEnabled() || cfg.getBaseUrl() == null || cfg.getBaseUrl().isBlank()) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "请先保存并启用 Home Assistant 地址与访问令牌");
+        }
+        Map<String, Map<String, Object>> haStates = homeAssistantAdapter.fetchStatesByEntityId(cfg);
+        Map<String, String> boundMap = new LinkedHashMap<>();
+        for (SmartHomeDeviceEntity dev : deviceRepository.findAllByOrderByRoomCodeAscIdAsc()) {
+            if (dev.getHaEntityId() != null && !dev.getHaEntityId().isBlank()) {
+                boundMap.put(dev.getHaEntityId().trim(), dev.getDeviceKey());
+            }
+        }
+        Set<String> supportedDomains = Set.of(
+                "light", "switch", "climate", "cover", "fan", "media_player", "lock", "sensor", "binary_sensor", "camera"
+        );
+        List<HaDiscoveredEntityView> out = new ArrayList<>();
+        for (Map.Entry<String, Map<String, Object>> entry : haStates.entrySet()) {
+            String entityId = entry.getKey();
+            int dotIdx = entityId.indexOf('.');
+            if (dotIdx <= 0) continue;
+            String domain = entityId.substring(0, dotIdx).toLowerCase(Locale.ROOT);
+            if (!supportedDomains.contains(domain)) continue;
+            Map<String, Object> body = entry.getValue();
+            String state = String.valueOf(body.getOrDefault("state", "unknown"));
+            String friendlyName = entityId;
+            Object attrsObj = body.get("attributes");
+            if (attrsObj instanceof Map<?, ?> attrs && attrs.get("friendly_name") != null) {
+                friendlyName = String.valueOf(attrs.get("friendly_name"));
+            }
+            String boundKey = boundMap.get(entityId);
+            out.add(new HaDiscoveredEntityView(
+                    entityId,
+                    domain,
+                    friendlyName,
+                    state,
+                    boundKey != null,
+                    boundKey
+            ));
+        }
+        return out;
+    }
+
     @Transactional
     public int applyHaWsStateChange(String entityId, String rawState, Map<String, Object> attrMap) {
         if (entityId == null || entityId.isBlank()) return 0;
@@ -790,6 +894,15 @@ public class SmartHomeService {
         }
         HomeFloorPlanEntity entity = floorPlanRepository.findByPlanKey(key).orElseGet(HomeFloorPlanEntity::new);
         boolean isNew = entity.getId() == null;
+        if (!isNew && req.expectedVersion() != null && req.expectedVersion() != entity.getVersionNo()) {
+            throw new ResponseStatusException(
+                    HttpStatus.CONFLICT,
+                    "该户型已被其他页面更新至 v" + entity.getVersionNo() + "，请先刷新最新版本避免覆盖"
+            );
+        }
+        if (!isNew) {
+            recordFloorPlanVersionSnapshotIfMissing(entity, "历史基准版本 v" + entity.getVersionNo());
+        }
         entity.setPlanKey(key);
         entity.setName(req.name() != null && !req.name().isBlank() ? req.name().trim() : key);
         entity.setDescription(req.description() != null ? req.description().trim() : "");
@@ -808,12 +921,202 @@ public class SmartHomeService {
             entity.setActive(true);
         }
         entity = floorPlanRepository.save(entity);
+        String summary = (req.changeSummary() != null && !req.changeSummary().isBlank())
+                ? truncate(req.changeSummary().trim(), 240)
+                : (isNew ? "初始化户型版本 v1" : "保存户型更新 v" + entity.getVersionNo());
+        saveFloorPlanVersionSnapshot(entity, summary, user.userId());
         auditService.record(user.userId(), user.username(), "FLOOR_PLAN_SAVE", "LOW", key + " v" + entity.getVersionNo());
         HomeFloorPlanView view = toFloorPlanView(entity);
         if (entity.isActive()) {
             eventBroker.publish("floor_plan_activated", view);
         }
         return view;
+    }
+
+    @Transactional(readOnly = true)
+    public List<HomeFloorPlanVersionSummaryView> listFloorPlanVersions(Long planId) {
+        HomeFloorPlanEntity plan = floorPlanRepository.findById(planId)
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "户型不存在"));
+        if (floorPlanVersionRepository != null) {
+            List<HomeFloorPlanVersionEntity> versions = floorPlanVersionRepository.findByFloorPlanIdOrderByVersionNoDesc(planId);
+            if (!versions.isEmpty()) {
+                return versions.stream().map(this::toVersionSummaryView).toList();
+            }
+        }
+        return List.of(new HomeFloorPlanVersionSummaryView(
+                plan.getId(),
+                plan.getId(),
+                plan.getPlanKey(),
+                plan.getVersionNo(),
+                plan.getName(),
+                "当前激活版本 v" + plan.getVersionNo(),
+                plan.getSourceType(),
+                plan.getWidthMeters(),
+                plan.getDepthMeters(),
+                plan.getStylePreset(),
+                plan.getCreatedByUserId(),
+                plan.getUpdatedAt()
+        ));
+    }
+
+    @Transactional(readOnly = true)
+    public HomeFloorPlanVersionDetailView getFloorPlanVersion(Long planId, int versionNo) {
+        HomeFloorPlanEntity plan = floorPlanRepository.findById(planId)
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "户型不存在"));
+        if (floorPlanVersionRepository != null) {
+            Optional<HomeFloorPlanVersionEntity> opt = floorPlanVersionRepository.findByFloorPlanIdAndVersionNo(planId, versionNo);
+            if (opt.isPresent()) {
+                return toVersionDetailView(opt.get());
+            }
+        }
+        if (plan.getVersionNo() == versionNo) {
+            return new HomeFloorPlanVersionDetailView(
+                    plan.getId(),
+                    plan.getId(),
+                    plan.getPlanKey(),
+                    plan.getVersionNo(),
+                    plan.getName(),
+                    "当前版本 v" + plan.getVersionNo(),
+                    plan.getSourceType(),
+                    plan.getWidthMeters(),
+                    plan.getDepthMeters(),
+                    plan.getStylePreset(),
+                    parseMap(plan.getLayoutJson()),
+                    plan.getCreatedByUserId(),
+                    plan.getUpdatedAt()
+            );
+        }
+        throw new ResponseStatusException(HttpStatus.NOT_FOUND, "指定户型历史版本不存在：v" + versionNo);
+    }
+
+    @Transactional
+    public HomeFloorPlanView restoreFloorPlanVersion(UserPrincipal user, Long planId, int versionNo) {
+        requireAdmin(user);
+        HomeFloorPlanEntity plan = floorPlanRepository.findById(planId)
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "户型不存在"));
+        if (floorPlanVersionRepository == null) {
+            throw new ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE, "版本历史存储未启用");
+        }
+        HomeFloorPlanVersionEntity targetVer = floorPlanVersionRepository.findByFloorPlanIdAndVersionNo(planId, versionNo)
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "指定户型历史版本不存在：v" + versionNo));
+
+        recordFloorPlanVersionSnapshotIfMissing(plan, "恢复前快照 v" + plan.getVersionNo());
+        deactivateAllFloorPlans();
+        plan.setName(targetVer.getName());
+        plan.setSourceType(targetVer.getSourceType());
+        plan.setWidthMeters(targetVer.getWidthMeters());
+        plan.setDepthMeters(targetVer.getDepthMeters());
+        plan.setStylePreset(targetVer.getStylePreset());
+        plan.setLayoutJson(targetVer.getLayoutJson());
+        plan.setVersionNo(plan.getVersionNo() + 1);
+        plan.setActive(true);
+        plan.setCreatedByUserId(user.userId());
+        plan = floorPlanRepository.save(plan);
+
+        saveFloorPlanVersionSnapshot(plan, "从历史版本 v" + versionNo + " 恢复", user.userId());
+        auditService.record(user.userId(), user.username(), "FLOOR_PLAN_RESTORE", "LOW",
+                plan.getPlanKey() + " v" + versionNo + " -> v" + plan.getVersionNo());
+        HomeFloorPlanView view = toFloorPlanView(plan);
+        eventBroker.publish("floor_plan_activated", view);
+        return view;
+    }
+
+    @Transactional
+    public List<SmartHomeDeviceView> updateFloorPlanDeviceBindings(
+            UserPrincipal user,
+            Long planId,
+            FloorPlanDeviceBindingUpdateRequest req
+    ) {
+        requireAdmin(user);
+        HomeFloorPlanEntity plan = floorPlanRepository.findById(planId)
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "户型不存在"));
+        List<DeviceBindingPositionItem> items = req != null && req.bindings() != null ? req.bindings() : List.of();
+        List<SmartHomeDeviceView> updated = new ArrayList<>();
+        for (DeviceBindingPositionItem item : items) {
+            if (item.deviceKey() == null || item.deviceKey().isBlank()) continue;
+            SmartHomeDeviceEntity dev = findDeviceOrThrow(item.deviceKey());
+            if (item.roomCode() != null && !item.roomCode().isBlank()) {
+                String rc = item.roomCode().trim();
+                roomRepository.findByCode(rc)
+                        .orElseThrow(() -> new ResponseStatusException(HttpStatus.BAD_REQUEST, "目标房间不存在：" + rc));
+                dev.setRoomCode(rc);
+            }
+            if (item.position3d() != null) {
+                dev.setPosition3dJson(toJson(item.position3d()));
+            }
+            dev.setUpdatedAt(Instant.now());
+            dev = deviceRepository.save(dev);
+            SmartHomeDeviceView dv = toDeviceView(dev);
+            updated.add(dv);
+            eventBroker.publish("device_updated", dv);
+        }
+        auditService.record(user.userId(), user.username(), "FLOOR_PLAN_BINDINGS", "LOW",
+                plan.getPlanKey() + " updated=" + updated.size());
+        return updated;
+    }
+
+    private void recordFloorPlanVersionSnapshotIfMissing(HomeFloorPlanEntity plan, String summary) {
+        if (floorPlanVersionRepository == null || plan.getId() == null) return;
+        if (floorPlanVersionRepository.findByFloorPlanIdAndVersionNo(plan.getId(), plan.getVersionNo()).isPresent()) {
+            return;
+        }
+        saveFloorPlanVersionSnapshot(plan, summary, plan.getCreatedByUserId());
+    }
+
+    private void saveFloorPlanVersionSnapshot(HomeFloorPlanEntity plan, String summary, Long userId) {
+        if (floorPlanVersionRepository == null || plan.getId() == null) return;
+        if (floorPlanVersionRepository.findByFloorPlanIdAndVersionNo(plan.getId(), plan.getVersionNo()).isPresent()) {
+            return;
+        }
+        HomeFloorPlanVersionEntity snap = new HomeFloorPlanVersionEntity();
+        snap.setFloorPlanId(plan.getId());
+        snap.setPlanKey(plan.getPlanKey());
+        snap.setVersionNo(plan.getVersionNo());
+        snap.setName(plan.getName());
+        snap.setChangeSummary(summary != null ? summary : "");
+        snap.setSourceType(plan.getSourceType());
+        snap.setWidthMeters(plan.getWidthMeters());
+        snap.setDepthMeters(plan.getDepthMeters());
+        snap.setStylePreset(plan.getStylePreset());
+        snap.setLayoutJson(plan.getLayoutJson());
+        snap.setCreatedByUserId(userId);
+        snap.setCreatedAt(Instant.now());
+        floorPlanVersionRepository.save(snap);
+    }
+
+    private HomeFloorPlanVersionSummaryView toVersionSummaryView(HomeFloorPlanVersionEntity v) {
+        return new HomeFloorPlanVersionSummaryView(
+                v.getId(),
+                v.getFloorPlanId(),
+                v.getPlanKey(),
+                v.getVersionNo(),
+                v.getName(),
+                v.getChangeSummary(),
+                v.getSourceType(),
+                v.getWidthMeters(),
+                v.getDepthMeters(),
+                v.getStylePreset(),
+                v.getCreatedByUserId(),
+                v.getCreatedAt()
+        );
+    }
+
+    private HomeFloorPlanVersionDetailView toVersionDetailView(HomeFloorPlanVersionEntity v) {
+        return new HomeFloorPlanVersionDetailView(
+                v.getId(),
+                v.getFloorPlanId(),
+                v.getPlanKey(),
+                v.getVersionNo(),
+                v.getName(),
+                v.getChangeSummary(),
+                v.getSourceType(),
+                v.getWidthMeters(),
+                v.getDepthMeters(),
+                v.getStylePreset(),
+                parseMap(v.getLayoutJson()),
+                v.getCreatedByUserId(),
+                v.getCreatedAt()
+        );
     }
 
     @Transactional
@@ -915,6 +1218,7 @@ public class SmartHomeService {
         summary.put("total_power_watts", energy.totalPowerWatts());
         summary.put("estimated_daily_kwh", energy.estimatedDailyKwh());
         summary.put("anomalies", energy.anomalies());
+        summary.put("pending_schedules", scheduleService != null ? scheduleService.buildPendingSchedulesAiSummary(1L) : List.of());
         return summary;
     }
 

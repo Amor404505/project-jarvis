@@ -39,7 +39,10 @@ public class ToolConfigService {
             new SeedTool("list_smart_home_devices", "查看智能家居设备", "只读查看全屋或指定房间的智能家居设备列表、状态及虚拟/HA标识。", "READ_ONLY", 10),
             new SeedTool("control_smart_home_device", "控制智能家居设备", "控制灯光、空调、窗帘、风扇、电视、电竞主机等设备；门锁/总闸等敏感设备将触发人工审批。", "SIDE_EFFECT", 15),
             new SeedTool("activate_smart_home_scene", "切换智能家居场景", "一键执行回家、离家、睡眠、起床、电竞房、观影等智能家居场景。", "SIDE_EFFECT", 15),
-            new SeedTool("get_smart_home_energy", "查看家庭能源监测", "查看全屋实时用电功率、分设备功耗、异常耗电提醒与电费估算。", "READ_ONLY", 10)
+            new SeedTool("get_smart_home_energy", "查看家庭能源监测", "查看全屋实时用电功率、分设备功耗、异常耗电提醒与电费估算。", "READ_ONLY", 10),
+            new SeedTool("schedule_smart_home_action", "预约智能家居延时控制", "预约指定秒数后延时打开/关闭灯光、空调、窗帘等电器或切换家居场景。", "SIDE_EFFECT", 15),
+            new SeedTool("list_smart_home_schedules", "查看延时家居任务队列", "只读查看当前待执行的智能家居延时开关或延时场景任务。", "READ_ONLY", 10),
+            new SeedTool("cancel_smart_home_schedule", "取消延时家居任务", "取消尚未执行的智能家居延时控制任务。", "SIDE_EFFECT", 10)
     );
 
     private final AgentToolConfigRepository toolConfigRepository;

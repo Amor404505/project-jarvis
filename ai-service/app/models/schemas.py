@@ -46,6 +46,8 @@ class SideEffectAction(BaseModel):
         "SAVE_MEMORY",
         "CONTROL_SMART_HOME",
         "ACTIVATE_SMART_HOME_SCENE",
+        "SCHEDULE_SMART_HOME_ACTION",
+        "CANCEL_SMART_HOME_SCHEDULE",
     ]
     payload: dict[str, Any] = Field(default_factory=dict)
 
@@ -496,3 +498,26 @@ class AgentRunDagResponse(BaseModel):
     provider: str = ""
     model: str = ""
     coord_usage: TokenUsage = Field(default_factory=TokenUsage)
+
+
+class EducationChatRequest(BaseModel):
+    """Child-safe educational Q&A request."""
+
+    child_name: str = "小朋友"
+    age_years: int = 8
+    grade_level: str = "三年级"
+    semester: str = "上半学期"
+    question: str = Field(..., min_length=1)
+    history: list[dict[str, str]] = Field(default_factory=list)
+    provider_config: Optional[RuntimeProviderConfig] = None
+    fallback_provider_config: Optional[RuntimeProviderConfig] = None
+
+
+class EducationChatResponse(BaseModel):
+    """Child-safe educational Q&A response."""
+
+    reply: str
+    provider: str = "mock"
+    model: str = "jarvis-kid-guide"
+    pet_reaction: str = "HAPPY"
+    safe_filtered: bool = False

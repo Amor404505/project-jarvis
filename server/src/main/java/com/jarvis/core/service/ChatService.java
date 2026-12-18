@@ -26,6 +26,8 @@ import com.jarvis.core.repository.PendingActionRepository;
 import com.jarvis.core.repository.TodoItemRepository;
 import com.jarvis.core.security.UserPrincipal;
 import com.jarvis.core.service.ModelRoutingService.ResolvedRoute;
+import com.jarvis.core.smarthome.dto.SmartHomeDtos.ScheduledActionCreateRequest;
+import com.jarvis.core.smarthome.service.SmartHomeScheduleService;
 import com.jarvis.core.smarthome.service.SmartHomeService;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -68,10 +70,16 @@ public class ChatService {
     private final AgentTaskRepository agentTaskRepository;
     private final LayeredMemoryService layeredMemoryService;
     private SmartHomeService smartHomeService;
+    private SmartHomeScheduleService smartHomeScheduleService;
 
     @Autowired(required = false)
     public void setSmartHomeService(SmartHomeService smartHomeService) {
         this.smartHomeService = smartHomeService;
+    }
+
+    @Autowired(required = false)
+    public void setSmartHomeScheduleService(SmartHomeScheduleService smartHomeScheduleService) {
+        this.smartHomeScheduleService = smartHomeScheduleService;
     }
 
     private ModelBudgetService modelBudgetService;
@@ -633,6 +641,39 @@ public class ChatService {
             String sceneKey = String.valueOf(payload.getOrDefault("scene_key", "")).trim();
             if (!sceneKey.isEmpty()) {
                 smartHomeService.activateScene(user, sceneKey, "AGENT_TOOL");
+            }
+        } else if ("SCHEDULE_SMART_HOME_ACTION".equals(effect.action_type()) && smartHomeScheduleService != null) {
+            String targetType = String.valueOf(payload.getOrDefault("target_type", "DEVICE")).trim();
+            String deviceKey = payload.get("device_key") != null ? String.valueOf(payload.get("device_key")).trim() : null;
+            String sceneKey = payload.get("scene_key") != null ? String.valueOf(payload.get("scene_key")).trim() : null;
+            Object cmdObj = payload.get("command");
+            Map<String, Object> command = cmdObj instanceof Map<?, ?> map
+                    ? (Map<String, Object>) map
+                    : Map.of();
+            int delaySeconds = payload.get("delay_seconds") instanceof Number n
+                    ? n.intValue()
+                    : Integer.parseInt(String.valueOf(payload.getOrDefault("delay_seconds", "60")));
+            String reason = payload.get("reason") != null ? String.valueOf(payload.get("reason")).trim() : null;
+            smartHomeScheduleService.scheduleAction(
+                    user,
+                    new ScheduledActionCreateRequest(
+                            targetType,
+                            deviceKey,
+                            sceneKey,
+                            command,
+                            delaySeconds,
+                            null,
+                            reason,
+                            "AGENT_TOOL"
+                    )
+            );
+        } else if ("CANCEL_SMART_HOME_SCHEDULE".equals(effect.action_type()) && smartHomeScheduleService != null) {
+            Object idObj = payload.get("schedule_id");
+            if (idObj != null) {
+                long scheduleId = idObj instanceof Number n
+                        ? n.longValue()
+                        : Long.parseLong(String.valueOf(idObj).trim());
+                smartHomeScheduleService.cancelSchedule(user, scheduleId);
             }
         }
     }

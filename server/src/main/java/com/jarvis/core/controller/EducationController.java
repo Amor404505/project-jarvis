@@ -1,12 +1,18 @@
 package com.jarvis.core.controller;
 
+import com.jarvis.core.entity.EduChatMessageEntity;
 import com.jarvis.core.entity.EduMistakeEntity;
 import com.jarvis.core.entity.EduProfileEntity;
 import com.jarvis.core.security.UserPrincipal;
+import com.jarvis.core.service.EduCurriculumCatalog.KnowledgeCardView;
 import com.jarvis.core.service.EducationService;
+import com.jarvis.core.service.EducationService.EduQaRequest;
 import com.jarvis.core.service.EducationService.ExercisePublicView;
 import com.jarvis.core.service.EducationService.GenerateExerciseRequest;
+import com.jarvis.core.service.EducationService.KnowledgeCardCheckRequest;
+import com.jarvis.core.service.EducationService.PetInteractRequest;
 import com.jarvis.core.service.EducationService.ProfileCreateRequest;
+import com.jarvis.core.service.EducationService.ProfileUpdateRequest;
 import com.jarvis.core.service.EducationService.SubmitAnswerRequest;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.web.bind.annotation.*;
@@ -35,6 +41,56 @@ public class EducationController {
             @RequestBody ProfileCreateRequest req
     ) {
         return educationService.createProfile(user, req);
+    }
+
+    @PutMapping("/profiles/{id}")
+    public EduProfileEntity updateProfile(
+            @AuthenticationPrincipal UserPrincipal user,
+            @PathVariable Long id,
+            @RequestBody ProfileUpdateRequest req
+    ) {
+        return educationService.updateProfile(user, id, req);
+    }
+
+    @GetMapping("/knowledge-cards")
+    public List<KnowledgeCardView> listKnowledgeCards(
+            @AuthenticationPrincipal UserPrincipal user,
+            @RequestParam("profileId") Long profileId,
+            @RequestParam(value = "subject", required = false) String subject
+    ) {
+        return educationService.listKnowledgeCards(user, profileId, subject);
+    }
+
+    @PostMapping("/knowledge-cards/check")
+    public Map<String, Object> checkKnowledgeCard(
+            @AuthenticationPrincipal UserPrincipal user,
+            @RequestBody KnowledgeCardCheckRequest req
+    ) {
+        return educationService.checkKnowledgeCard(user, req);
+    }
+
+    @PostMapping("/pet/interact")
+    public Map<String, Object> interactWithPet(
+            @AuthenticationPrincipal UserPrincipal user,
+            @RequestBody PetInteractRequest req
+    ) {
+        return educationService.interactWithPet(user, req);
+    }
+
+    @GetMapping("/qa")
+    public List<EduChatMessageEntity> listQaHistory(
+            @AuthenticationPrincipal UserPrincipal user,
+            @RequestParam("profileId") Long profileId
+    ) {
+        return educationService.listQaHistory(user, profileId);
+    }
+
+    @PostMapping("/qa")
+    public Map<String, Object> askChildQa(
+            @AuthenticationPrincipal UserPrincipal user,
+            @RequestBody EduQaRequest req
+    ) {
+        return educationService.askChildQa(user, req);
     }
 
     @GetMapping("/exercises")

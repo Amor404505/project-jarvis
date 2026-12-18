@@ -17,8 +17,10 @@
    - `isVirtual`（布尔派生：`"VIRTUAL".equals(adapterType)`，前端必须明确展示“虚拟 IoT”或“HA 实体”徽标）
 3. **场景（`SmartHomeSceneView`）**：
    - `id`, `sceneKey`, `name`, `description`, `icon`, `actions`（`[{deviceKey, command}]`）, `enabled`, `systemPreset`
-4. **户型版本（`HomeFloorPlanView`）**：
+4. **户型版本（`HomeFloorPlanView` 与历史版本 `HomeFloorPlanVersionSummaryView` / `HomeFloorPlanVersionDetailView`）**：
    - `id`, `planKey`, `name`, `description`, `sourceType`（`SAMPLE_TEMPLATE` | `UPLOADED_IMAGE` | `CUSTOM_JSON`）, `imageRef`, `isSample`, `isActive`, `versionNo`, `widthMeters`, `depthMeters`, `stylePreset`, `layout`（结构化 JSON）
+   - **统一户型结构（`UnifiedHouseModel` v2）**：`schemaVersion: "jarvis.house.v2"`、`sourceFormat`（`house-plan-spec` | `designer-plan-v2` | `legacy-jarvis`）、`theme`/`quality` 兼容（`light` / `dark` / `adaptive` 与 `high` / `balanced` / `tablet`，渲染反照率与主题照明解耦）、`rooms`（闭环多边形求解，含 `renderFloor` 去重）、`walls`、`openings`、`furniture`、`devices`。
+   - **版本摘要/详情（`HomeFloorPlanVersionSummaryView` / `DetailView`）**：`versionNo`、`planName`、`changeSummary`、`sourceType`、`createdBy`、`createdAt`（`DetailView` 含该版本完整 `layoutJson` 快照）。
 
 ---
 
@@ -45,8 +47,12 @@
 | `POST` | `/api/smart-home/ha-config/test` | `ADMIN` | 调用 HA `/api/` 探测连通性 |
 | `POST` | `/api/smart-home/ha-config/sync` | `ADMIN` | 从 HA `/api/states` 同步已绑定设备状态 |
 | `GET` | `/api/smart-home/floor-plans` | `ADMIN`/`MEMBER` | 户型列表 |
-| `POST` | `/api/smart-home/floor-plans` | `ADMIN` | 保存新建/校准后的户型版本 |
+| `POST` | `/api/smart-home/floor-plans` | `ADMIN` | 保存新建/校准后的户型版本（支持 `expectedVersion` 乐观锁，并发冲突返回 `409 Conflict`；支持 `changeSummary` 写入不可变版本快照） |
 | `POST` | `/api/smart-home/floor-plans/{id}/activate` | `ADMIN` | 激活指定户型版本 |
+| `GET` | `/api/smart-home/floor-plans/{id}/versions` | `ADMIN`/`MEMBER` | 查询指定户型的历史版本列表 |
+| `GET` | `/api/smart-home/floor-plans/{id}/versions/{versionNo}` | `ADMIN`/`MEMBER` | 读取指定历史版本详情（含 `layoutJson` 快照） |
+| `POST` | `/api/smart-home/floor-plans/{id}/versions/{versionNo}/restore` | `ADMIN` | 将指定历史版本恢复为新的递增版本并激活，同步广播 SSE `floor_plan_activated` |
+| `PUT` | `/api/smart-home/floor-plans/{id}/device-bindings` | `ADMIN` | 批量更新设备 3D 坐标与所属房间绑定（不绕过 `sensitiveControl` 审批边界） |
 | `POST` | `/api/smart-home/floor-plans/upload-image` | `ADMIN` | 上传 PNG/JPG/PDF 户型底图（正则清洗 + 路径隔离） |
 | `GET` | `/api/smart-home/floor-plans/files/{filename}` | `ADMIN`/`MEMBER` | 安全读取已上传户型底图 |
 | `GET` | `/api/smart-home/events` | `ADMIN`/`MEMBER` | SSE 实时事件流（`device_updated`、`scene_activated`、`floor_plan_activated`、`ha_synced`） |

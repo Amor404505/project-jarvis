@@ -9,6 +9,7 @@
   - **3D 独立调研（`T-050 = DEFERRED`）**：已通过 GitHub API 全量核验 9+4 个 3D 开源仓库，浅克隆并在独立端口启动 `OpenHome3D` (`5191`) 与 `openPlan3D` (`5192`)（HTTP 200）；因调用 `browser` 子 Agent 遭遇 `RESOURCE_EXHAUSTED (429)`，实时多视角截屏记为 `PARTIAL`，完整源码渲染评估与推荐路线见 [3D-ENGINE-VISUAL-UPGRADE-EVALUATION.md](../reports/3D-ENGINE-VISUAL-UPGRADE-EVALUATION.md)；`web/src/home3d/*` 与 `Home3DPage.tsx` 自 `b1cb294` 起零改动。
   - **第十六章全套总交付文档**：已输出 `MASTER-{DEPLOYMENT-GUIDE,USER-GUIDE,ARCHITECTURE-OVERVIEW,SECURITY-AND-PRIVACY,OPEN-SOURCE-REFERENCE-LIST}.md` 与 `docs/reports/MASTER-{PROJECT-FINAL-ACCEPTANCE,TEST-SUMMARY,VERIFIER-SUMMARY,GIT-COMMIT-REPORT,REMAINING-BLOCKERS}.md`。
   - **终态全量回归（最新复跑）**：`server` `mvn test` 59/59 PASS（13 类）、`ai-service` `pytest` 71/71 PASS、`web` build + test 8/8 PASS、`mobile` build + test 3/3 PASS、`desktop` test 5/5 PASS。
+  - **`P-HOME-3D` 专项功能增强（已验收并纳入阶段性提交）**：接入真实四室两厅两卫 130.1㎡ 户型（`web/public/floorplans/real-4br-spec.json`），完成 `UnifiedHouseModel` v2、后端版本历史/409 乐观锁与设备绑定同步（`V20261218_01`）、Light/Dark/Adaptive 解耦主题、High/Balanced/Tablet 三档画质、动态降载与静态阴影烘焙、轻量“户型与同步”抽屉；`mvn test` 63/63、`web build + test` 13/13、真实 Chrome CDP 多档基准与 6 视角截图已留证（开源参考仓 `D:\project-git\house-plan-designer` 零改动）；独立 Verifier 结论 **GO**，经 Human Supervisor 授权纳入阶段性统一提交（本地 commit，不 push）。
 
 ## 2. Git 与工作区基线
 - **主分支**：`master`（保留不改名）；当前前置 `HEAD`：`87bfe0f`（`87bfe0f3f5c686b970b00179ae2b91c089cfe79f`，`docs(release): complete master delivery documentation`）；M7 原有提交 `80523ca`、`9c1bc7a` 与阶段 6 提交 `057dde7`、`87bfe0f` 均已落盘，严禁 `git push` / `git tag`。

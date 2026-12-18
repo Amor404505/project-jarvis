@@ -1,17 +1,28 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
+  Activity,
   CheckCircle2,
+  ChevronLeft,
+  ChevronRight,
   Compass,
+  Download,
   Eye,
   Gamepad2,
+  History,
   Home,
   Layers,
   Map as MapIcon,
   MapPin,
-  Palette,
+  Moon,
   RefreshCw,
+  RotateCcw,
+  RotateCw,
+  Save,
   ShieldAlert,
+  SlidersHorizontal,
   Sparkles,
+  Sun,
+  Trash2,
   Upload,
   UserCheck,
   Video,
@@ -22,10 +33,27 @@ import { api, getToken, subscribeSmartHomeEvents } from '../api'
 import { DeviceControlPanel } from '../components/DeviceControlPanel'
 import { EnergyDonutCard } from '../components/EnergyDonutCard'
 import { Home3DEngine } from '../home3d/Home3DEngine'
-import { SAMPLE_FLOOR_PLAN_LAYOUT } from '../home3d/sampleFloorPlan'
-import { VISUAL_STYLE_LIST, VISUAL_STYLE_PRESETS } from '../home3d/stylePresets'
-import type { ProjectedDevicePin, VisualStylePresetId } from '../home3d/types'
+import {
+  parseUploadedHouseJson,
+  reconcileDeviceBindings,
+  resolveActiveHouseModel,
+} from '../home3d/housePlanImporter'
+import {
+  detectRecommendedQualityTier,
+  loadSavedThemeMode,
+  QUALITY_TIER_PROFILES,
+  resolveAdaptiveTheme,
+} from '../home3d/themeSystem'
+import type { ProjectedDevicePin } from '../home3d/types'
 import type {
+  Home3DPerfSnapshot,
+  QualityTier,
+  ResolvedTheme,
+  ThemeMode,
+  UnifiedHouseModel,
+} from '../home3d/unifiedHouseSchema'
+import type {
+  HomeFloorPlanVersionSummaryView,
   HomeFloorPlanView,
   PendingAction,
   SmartHomeDeviceView,
@@ -40,27 +68,23 @@ interface Home3DPageProps {
 
 const WHOLE_HOME_KEY_DEVICES = new Set([
   'living_main_light',
-  'living_ac',
-  'living_tv',
-  'living_env_sensor',
   'dining_light',
   'kitchen_light',
   'front_door_lock',
-  'main_breaker',
   'master_bed_light',
-  'master_bed_ac',
-  'study_esports_pc',
   'study_esports_light',
-  'terrace_washer',
 ])
 
-const LIGHT_SHOW_SEQUENCE = [
-  'entry_light',
-  'kitchen_light',
-  'dining_light',
-  'living_main_light',
-  'study_esports_light',
-  'master_bed_light',
+const FLOOR_MATERIAL_OPTIONS: Array<{ value: string; label: string }> = [
+  { value: 'oak', label: '自然橡木地板' },
+  { value: 'walnut', label: '深胡桃木地板' },
+  { value: 'herring', label: '人字拼木地板' },
+  { value: 'marble', label: '卡拉拉大理石' },
+  { value: 'tile', label: '浅灰哑光瓷砖' },
+  { value: 'bath', label: '厨卫防滑砖' },
+  { value: 'terrazzo', label: '现代水磨石' },
+  { value: 'cement', label: '微水泥地坪' },
+  { value: 'deck', label: '户外防腐木' },
 ]
 
 function formatPinBadge(device: SmartHomeDeviceView): { label: string; active: boolean; isMotion: boolean } {
@@ -102,18 +126,26 @@ export function Home3DPage({
   const canvasHostRef = useRef<HTMLDivElement | null>(null)
   const engineRef = useRef<Home3DEngine | null>(null)
   const blobUrlRef = useRef<string | null>(null)
-  const styleInitRef = useRef(false)
 
   const [overview, setOverview] = useState<SmartHomeOverviewView | null>(null)
   const [floorPlans, setFloorPlans] = useState<HomeFloorPlanView[]>([])
+  const [versions, setVersions] = useState<HomeFloorPlanVersionSummaryView[]>([])
+  const [houseModel, setHouseModel] = useState<UnifiedHouseModel | null>(null)
+  const [isDirty, setIsDirty] = useState(false)
+
   const [activeRoomCode, setActiveRoomCode] = useState<string>('ALL')
   const [selectedDeviceKey, setSelectedDeviceKey] = useState<string | null>(null)
-  const [stylePreset, setStylePreset] = useState<VisualStylePresetId>('cinema_dark')
+  const [themeMode, setThemeMode] = useState<ThemeMode>(() => loadSavedThemeMode())
+  const [resolvedTheme, setResolvedTheme] = useState<ResolvedTheme>(() => resolveAdaptiveTheme(loadSavedThemeMode()))
+  const [qualityTier, setQualityTier] = useState<QualityTier>(() => detectRecommendedQualityTier())
+
   const [cutawayWalls, setCutawayWalls] = useState(true)
   const [interiorMode, setInteriorMode] = useState(false)
   const [showOverlay, setShowOverlay] = useState(false)
   const [showPins, setShowPins] = useState(true)
   const [energyOpen, setEnergyOpen] = useState(false)
+  const [perfOpen, setPerfOpen] = useState(false)
+  const [perfSnapshot, setPerfSnapshot] = useState<Home3DPerfSnapshot | null>(null)
   const [lightShowBusy, setLightShowBusy] = useState(false)
   const [projectedPins, setProjectedPins] = useState<ProjectedDevicePin[]>([])
   const [sseConnected, setSseConnected] = useState(false)
@@ -122,43 +154,63 @@ export function Home3DPage({
   const [notice, setNotice] = useState<string | null>(null)
   const [error, setError] = useState<string | null>(null)
 
-  // 户型导入与校准弹窗
-  const [importOpen, setImportOpen] = useState(false)
-  const [uploadName, setUploadName] = useState('')
-  const [uploadWidth, setUploadWidth] = useState('13.6')
-  const [uploadDepth, setUploadDepth] = useState('13.6')
-  const [uploadImageUrl, setUploadImageUrl] = useState('/floorplans/sample-test-floorplan.jpg')
-  const [uploading, setUploading] = useState(false)
+  // 轻量户型管理与同步抽屉
+  const [managerOpen, setManagerOpen] = useState(false)
+  const [managerTab, setManagerTab] = useState<'rooms' | 'furniture' | 'bindings' | 'versions' | 'import'>('rooms')
+  const [editRoomId, setEditRoomId] = useState<string>('')
+  const [editFurnId, setEditFurnId] = useState<string>('')
+  const [bindDeviceKey, setBindDeviceKey] = useState<string>('')
+  const [changeSummary, setChangeSummary] = useState('')
+  const [savingPlan, setSavingPlan] = useState(false)
 
-  const loadData = useCallback(async () => {
+  const loadVersionsForPlan = useCallback(async (planId: number) => {
     try {
-      const [ov, plans] = await Promise.all([api.smartHomeOverview(), api.floorPlans()])
-      setOverview(ov)
-      setFloorPlans(plans)
-      if (!styleInitRef.current && ov.activeFloorPlan && !ov.activeFloorPlan.isSample) {
-        const presetId = ov.activeFloorPlan.stylePreset as VisualStylePresetId
-        if (VISUAL_STYLE_LIST.some((p) => p.id === presetId)) {
-          setStylePreset(presetId)
-        }
-      }
-      styleInitRef.current = true
-      setError(null)
-    } catch (e) {
-      setError(e instanceof Error ? e.message : '加载 3D 家庭数据失败')
+      const vs = await api.floorPlanVersions(planId)
+      setVersions(vs)
+    } catch {
+      setVersions([])
     }
   }, [])
 
+  const loadData = useCallback(
+    async (forceSyncDraft = false) => {
+      try {
+        const [ov, plans] = await Promise.all([api.smartHomeOverview(), api.floorPlans()])
+        setOverview(ov)
+        setFloorPlans(plans)
+        const resolved = resolveActiveHouseModel(ov.activeFloorPlan, ov.devices)
+        if (!isDirty || forceSyncDraft) {
+          setHouseModel(resolved)
+          setIsDirty(false)
+          if (resolved.rooms.length > 0 && !resolved.rooms.some((r) => r.roomId === editRoomId)) {
+            setEditRoomId(resolved.rooms[0].roomId)
+          }
+          if (resolved.furniture.length > 0 && !resolved.furniture.some((f) => f.furnitureId === editFurnId)) {
+            setEditFurnId(resolved.furniture[0].furnitureId)
+          }
+          if (ov.devices.length > 0 && !ov.devices.some((d) => d.deviceKey === bindDeviceKey)) {
+            setBindDeviceKey(ov.devices[0].deviceKey)
+          }
+        }
+        if (ov.activeFloorPlan?.id) {
+          void loadVersionsForPlan(ov.activeFloorPlan.id)
+        }
+        setError(null)
+      } catch (e) {
+        setError(e instanceof Error ? e.message : '加载 3D 家庭数据失败')
+      }
+    },
+    [bindDeviceKey, editFurnId, editRoomId, isDirty, loadVersionsForPlan],
+  )
+
   useEffect(() => {
-    void loadData()
+    void loadData(true)
     const unsub = subscribeSmartHomeEvents(
       (evt) => {
-        if (
-          evt === 'device_updated' ||
-          evt === 'scene_activated' ||
-          evt === 'floor_plan_activated' ||
-          evt === 'ha_synced'
-        ) {
-          void loadData()
+        if (evt === 'floor_plan_activated') {
+          void loadData(true)
+        } else if (evt === 'device_updated' || evt === 'scene_activated' || evt === 'ha_synced') {
+          void loadData(false)
         }
       },
       (ok) => setSseConnected(ok),
@@ -166,7 +218,18 @@ export function Home3DPage({
     return unsub
   }, [loadData])
 
-  // 初始化 Three.js 引擎（强解耦渲染容器）
+  // 未保存更改离开提示
+  useEffect(() => {
+    if (!isDirty) return
+    const onBeforeUnload = (e: BeforeUnloadEvent) => {
+      e.preventDefault()
+      e.returnValue = ''
+    }
+    window.addEventListener('beforeunload', onBeforeUnload)
+    return () => window.removeEventListener('beforeunload', onBeforeUnload)
+  }, [isDirty])
+
+  // 初始化 Three.js 引擎
   useEffect(() => {
     const host = canvasHostRef.current
     if (!host) return
@@ -184,6 +247,10 @@ export function Home3DPage({
         onPinsUpdated: (pins) => {
           setProjectedPins(pins)
         },
+        onThemeResolved: (resolved, mode) => {
+          setResolvedTheme(resolved)
+          setThemeMode(mode)
+        },
       })
       engineRef.current = engine
       setWebglError(null)
@@ -196,6 +263,12 @@ export function Home3DPage({
     }
   }, [])
 
+  // 统一户型模型 + 设备状态实时驱动 Home 3D（增量更新，不刷新页面）
+  useEffect(() => {
+    if (!engineRef.current || !houseModel) return
+    engineRef.current.loadUnifiedHouse(houseModel)
+  }, [houseModel])
+
   useEffect(() => {
     if (!engineRef.current || !overview) return
     engineRef.current.syncDeviceStates(overview.devices)
@@ -206,12 +279,30 @@ export function Home3DPage({
   }, [selectedDeviceKey])
 
   useEffect(() => {
-    engineRef.current?.setStylePreset(stylePreset)
-  }, [stylePreset])
+    engineRef.current?.setThemeMode(themeMode)
+  }, [themeMode])
+
+  useEffect(() => {
+    engineRef.current?.setQualityTier(qualityTier)
+  }, [qualityTier])
 
   useEffect(() => {
     engineRef.current?.setCutawayWalls(cutawayWalls)
   }, [cutawayWalls])
+
+  // 性能指标面板每秒刷新
+  useEffect(() => {
+    if (!perfOpen) return
+    const timer = window.setInterval(() => {
+      if (engineRef.current) {
+        setPerfSnapshot(engineRef.current.getPerfSnapshot())
+      }
+    }, 600)
+    if (engineRef.current) {
+      setPerfSnapshot(engineRef.current.getPerfSnapshot())
+    }
+    return () => window.clearInterval(timer)
+  }, [perfOpen])
 
   useEffect(() => {
     const engine = engineRef.current
@@ -264,8 +355,15 @@ export function Home3DPage({
   const roomDevices = useMemo(() => {
     const devs = overview?.devices ?? []
     if (activeRoomCode === 'ALL') return devs
-    return devs.filter((d) => d.roomCode === activeRoomCode)
+    return devs.filter((d) => d.roomCode === activeRoomCode || activeRoomCode.startsWith(d.roomCode))
   }, [overview, activeRoomCode])
+
+  const navRooms = useMemo(() => {
+    if (houseModel && houseModel.rooms.length > 0) {
+      return houseModel.rooms
+    }
+    return []
+  }, [houseModel])
 
   const visiblePins = useMemo(() => {
     if (!showPins) return []
@@ -276,7 +374,11 @@ export function Home3DPage({
       if (activeRoomCode === 'ALL') {
         return WHOLE_HOME_KEY_DEVICES.has(dev.deviceKey) || dev.deviceKey === selectedDeviceKey
       }
-      return dev.roomCode === activeRoomCode || dev.deviceKey === selectedDeviceKey
+      return (
+        dev.roomCode === activeRoomCode ||
+        activeRoomCode.startsWith(dev.roomCode) ||
+        dev.deviceKey === selectedDeviceKey
+      )
     })
   }, [showPins, projectedPins, deviceMap, activeRoomCode, selectedDeviceKey])
 
@@ -291,7 +393,7 @@ export function Home3DPage({
     try {
       const res = await api.controlSmartHomeDevice(deviceKey, command, '3D_HOME')
       setNotice(res.message)
-      await Promise.all([loadData(), onPendingActionsChanged()])
+      await Promise.all([loadData(false), onPendingActionsChanged()])
     } catch (e) {
       setError(e instanceof Error ? e.message : '3D 设备控制失败')
     } finally {
@@ -310,7 +412,7 @@ export function Home3DPage({
         setInteriorMode(false)
         engineRef.current?.focusRoom('esports_study')
       }
-      await Promise.all([loadData(), onPendingActionsChanged()])
+      await Promise.all([loadData(false), onPendingActionsChanged()])
     } catch (e) {
       setError(e instanceof Error ? e.message : '场景切换失败')
     } finally {
@@ -324,14 +426,10 @@ export function Home3DPage({
     setError(null)
     setNotice('正在逐间点亮全屋灯光...')
     try {
-      for (const key of LIGHT_SHOW_SEQUENCE) {
-        await api.controlSmartHomeDevice(
-          key,
-          { power: true, brightness: 88, colorTemp: 3200 },
-          '3D_HOME',
-        )
-        await loadData()
-        await new Promise((r) => setTimeout(r, 260))
+      for (const key of ['entry_light', 'kitchen_light', 'dining_light', 'living_main_light', 'study_esports_light', 'master_bed_light']) {
+        await api.controlSmartHomeDevice(key, { power: true, brightness: 88, colorTemp: 3200 }, '3D_HOME')
+        await loadData(false)
+        await new Promise((r) => setTimeout(r, 240))
       }
       setNotice('已完成「逐间点亮」演示：玄关 -> 厨房 -> 餐厅 -> 客厅 -> 电竞书房 -> 主卧')
     } catch (e) {
@@ -353,60 +451,178 @@ export function Home3DPage({
     setActiveRoomCode('ALL')
     setCutawayWalls(true)
     setInteriorMode(false)
-    engineRef.current?.focusWholeHome(topDown)
+    if (topDown) {
+      engineRef.current?.setTopDownView()
+    } else {
+      engineRef.current?.resetDefaultView()
+    }
+  }
+
+  function handleCycleSelectedDevice(dir: -1 | 1) {
+    if (roomDevices.length === 0) return
+    const idx = roomDevices.findIndex((d) => d.deviceKey === selectedDeviceKey)
+    const nextIdx = idx === -1 ? 0 : (idx + dir + roomDevices.length) % roomDevices.length
+    setSelectedDeviceKey(roomDevices[nextIdx].deviceKey)
   }
 
   async function handleResolvePending(id: number, approve: boolean) {
     try {
       await api.resolveAction(id, approve)
       setNotice(approve ? `已批准敏感操作 #${id}，3D 状态已同步` : `已取消敏感操作 #${id}`)
-      await Promise.all([loadData(), onPendingActionsChanged()])
+      await Promise.all([loadData(false), onPendingActionsChanged()])
     } catch (e) {
       setError(e instanceof Error ? e.message : '审批操作失败')
     }
   }
 
-  async function handleFloorPlanUpload(file: File) {
-    setUploading(true)
+  // 一键载入昨日生成的真实四室两厅两卫户型并持久化激活
+  async function handleLoadReal4BrPreset() {
+    if (!isAdmin) return
+    setSavingPlan(true)
     setError(null)
     try {
-      const res = await api.uploadFloorPlanImage(file)
-      setUploadImageUrl(res.imageUrl)
-      if (!uploadName.trim()) {
-        setUploadName(`自定义户型 (${file.name.replace(/\.[^.]+$/, '')})`)
-      }
-      setNotice(res.note)
+      const resp = await fetch('/floorplans/real-4br-spec.json')
+      if (!resp.ok) throw new Error('读取预设真实户型文件失败')
+      const specJson = await resp.json()
+      const parsed = parseUploadedHouseJson(specJson, overview?.devices ?? [], houseModel?.deviceBindings ?? [])
+      const existingReal = floorPlans.find((fp) => fp.planKey === 'real_4br_home')
+      const saved = await api.saveFloorPlan({
+        planKey: 'real_4br_home',
+        name: parsed.house.name || '真实四室两厅两卫户型',
+        description: '基于 house-plan-designer 生成的真实四室两厅两卫户型（统一数据模型 jarvis.house.v2）',
+        sourceType: 'CUSTOM_JSON',
+        isSample: false,
+        activate: true,
+        widthMeters: parsed.house.dimensions.widthMeters,
+        depthMeters: parsed.house.dimensions.depthMeters,
+        stylePreset: resolvedTheme === 'dark' ? 'cinema_dark' : 'modern_warm',
+        expectedVersion: existingReal?.versionNo,
+        changeSummary: '载入真实四室两厅两卫户型方案',
+        layout: parsed as unknown as Record<string, unknown>,
+      })
+      setHouseModel(parsed)
+      setIsDirty(false)
+      setActiveRoomCode('ALL')
+      engineRef.current?.loadUnifiedHouse(parsed)
+      engineRef.current?.resetDefaultView()
+      setNotice(`已载入并激活真实户型「${saved.name}」（v${saved.versionNo}），Home 3D 已同步更新`)
+      await loadData(true)
     } catch (e) {
-      setError(e instanceof Error ? e.message : '上传户型图失败')
+      setError(e instanceof Error ? e.message : '载入真实户型失败')
     } finally {
-      setUploading(false)
+      setSavingPlan(false)
     }
   }
 
-  async function handleSaveCalibratedPlan() {
-    setUploading(true)
+  async function handleImportJsonFile(file: File) {
     setError(null)
     try {
-      await api.saveFloorPlan({
-        name: uploadName.trim() || '自定义校准户型',
-        description: '基于上传户型底图人工校准尺度生成（非全自动 CAD 逆向识别）',
-        sourceType: 'UPLOADED_IMAGE',
-        imageRef: uploadImageUrl,
+      const text = await file.text()
+      const json = JSON.parse(text)
+      const nextModel = parseUploadedHouseJson(json, overview?.devices ?? [], houseModel?.deviceBindings ?? [])
+      setHouseModel(nextModel)
+      setIsDirty(true)
+      setChangeSummary(`导入户型文件：${file.name}`)
+      setNotice(`已解析「${file.name}」（${nextModel.rooms.length} 房间 / ${nextModel.walls.length} 墙 / ${nextModel.furniture.length} 家具），请点击“保存并同步”持久化`)
+    } catch (e) {
+      setError(e instanceof Error ? e.message : '解析户型 JSON 失败')
+    }
+  }
+
+  function handleExportUnifiedJson() {
+    if (!houseModel) return
+    const blob = new Blob([JSON.stringify(houseModel, null, 2)], { type: 'application/json' })
+    const url = URL.createObjectURL(blob)
+    const a = document.createElement('a')
+    a.href = url
+    a.download = `${houseModel.house.name || 'jarvis-house'}.v2.json`
+    a.click()
+    setTimeout(() => URL.revokeObjectURL(url), 2000)
+  }
+
+  function applyDraftChange(updater: (prev: UnifiedHouseModel) => UnifiedHouseModel, summaryHint: string) {
+    if (!houseModel) return
+    const next = updater(houseModel)
+    const reconciledBindings = reconcileDeviceBindings(
+      next.rooms,
+      next.furniture,
+      overview?.devices ?? [],
+      next.deviceBindings,
+    )
+    const updated: UnifiedHouseModel = { ...next, deviceBindings: reconciledBindings }
+    setHouseModel(updated)
+    setIsDirty(true)
+    setChangeSummary((cur) => cur || summaryHint)
+  }
+
+  async function handleSaveDraftFloorPlan() {
+    if (!houseModel || !isAdmin) return
+    setSavingPlan(true)
+    setError(null)
+    try {
+      const active = overview?.activeFloorPlan
+      const targetKey = active && !active.isSample ? active.planKey : 'real_4br_home'
+      const matchingExisting = floorPlans.find((fp) => fp.planKey === targetKey)
+      const saved = await api.saveFloorPlan({
+        planKey: targetKey,
+        name: houseModel.house.name || '自定义户型方案',
+        description: 'JARVIS 统一户型数据模型 v2',
+        sourceType: 'CUSTOM_JSON',
         isSample: false,
         activate: true,
-        widthMeters: Number(uploadWidth) || 13.6,
-        depthMeters: Number(uploadDepth) || 13.6,
-        stylePreset,
-        layout: SAMPLE_FLOOR_PLAN_LAYOUT,
+        widthMeters: houseModel.house.dimensions.widthMeters,
+        depthMeters: houseModel.house.dimensions.depthMeters,
+        stylePreset: resolvedTheme === 'dark' ? 'cinema_dark' : 'modern_warm',
+        expectedVersion: matchingExisting?.versionNo,
+        changeSummary: changeSummary.trim() || '在线更新户型布局与装修材质',
+        layout: houseModel as unknown as Record<string, unknown>,
       })
-      setImportOpen(false)
-      setShowOverlay(true)
-      setNotice('新户型版本已保存并激活，可在 3D 场景开启“底图叠加”核对尺寸')
-      await loadData()
+      // 同步设备 3D 锚点到服务端
+      if (houseModel.deviceBindings.length > 0) {
+        await api.updateFloorPlanDeviceBindings(
+          saved.id,
+          houseModel.deviceBindings.map((b) => ({
+            deviceKey: b.deviceKey,
+            roomCode: b.roomCode,
+            position3d: {
+              x: b.position.x,
+              y: b.position.y,
+              z: b.position.z,
+              rotY: b.position.rotY,
+              mountType: b.mountType,
+              ...(b.assetKey ? { assetKey: b.assetKey } : {}),
+            },
+          })),
+        )
+      }
+      setIsDirty(false)
+      setChangeSummary('')
+      setNotice(`已保存并同步户型「${saved.name}」v${saved.versionNo} 到 Home 3D`)
+      await loadData(true)
     } catch (e) {
-      setError(e instanceof Error ? e.message : '保存户型版本失败')
+      setError(e instanceof Error ? e.message : '保存户型失败（如提示版本冲突请刷新后重试）')
     } finally {
-      setUploading(false)
+      setSavingPlan(false)
+    }
+  }
+
+  async function handleRestoreVersion(versionNo: number) {
+    const active = overview?.activeFloorPlan
+    if (!active || !isAdmin) return
+    setSavingPlan(true)
+    setError(null)
+    try {
+      const restored = await api.restoreFloorPlanVersion(active.id, versionNo)
+      const resolved = resolveActiveHouseModel(restored, overview?.devices ?? [])
+      setHouseModel(resolved)
+      setIsDirty(false)
+      engineRef.current?.loadUnifiedHouse(resolved)
+      setNotice(`已从历史版本 v${versionNo} 恢复为 v${restored.versionNo}，Home 3D 已同步`)
+      await loadData(true)
+    } catch (e) {
+      setError(e instanceof Error ? e.message : '恢复历史版本失败')
+    } finally {
+      setSavingPlan(false)
     }
   }
 
@@ -414,45 +630,75 @@ export function Home3DPage({
     try {
       await api.activateFloorPlan(planId)
       setNotice('已切换激活户型版本')
-      await loadData()
+      await loadData(true)
     } catch (e) {
       setError(e instanceof Error ? e.message : '切换户型失败')
     }
   }
 
   const activePlan = overview?.activeFloorPlan
-  const isLightTheme = !VISUAL_STYLE_PRESETS[stylePreset].isDarkBackdrop
+  const isLightTheme = resolvedTheme === 'light'
+  const editingRoom = houseModel?.rooms.find((r) => r.roomId === editRoomId) ?? houseModel?.rooms[0] ?? null
+  const editingFurn = houseModel?.furniture.find((f) => f.furnitureId === editFurnId) ?? houseModel?.furniture[0] ?? null
+  const editingBinding =
+    houseModel?.deviceBindings.find((b) => b.deviceKey === bindDeviceKey) ?? houseModel?.deviceBindings[0] ?? null
 
   return (
     <div className={`h3d-page ${isLightTheme ? 'h3d-light-theme' : ''}`}>
-      {/* 顶部控制栏 */}
+      {/* 精简顶部控制条：突出房屋主体，避免后台表单感 */}
       <div className="h3d-toolbar">
         <div className="h3d-title-group">
           <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
-            <strong style={{ fontSize: 16 }}>JARVIS Home 3D 家庭数字孪生</strong>
+            <strong style={{ fontSize: 15 }}>JARVIS Home 3D</strong>
             <span className={`badge ${activePlan?.isSample !== false ? 'badge-warn' : 'badge-success'}`}>
               {activePlan?.isSample !== false
-                ? '示例户型（基于 docs/test.jpg）· 非真实房屋'
-                : `已校准户型：${activePlan?.name}`}
+                ? '示例户型（非真实房屋）'
+                : `${activePlan?.name} · v${activePlan?.versionNo} · ${houseModel?.house.totalAreaSqm ?? '--'}㎡`}
             </span>
+            {isDirty && <span className="badge badge-warn">未保存修改</span>}
             <span className={`badge ${sseConnected ? 'badge-success' : 'badge-warn'}`}>
-              {sseConnected ? 'HA / 虚拟 IoT 实时同步' : '同步重连中'}
+              {sseConnected ? '实时同步' : '重连中'}
             </span>
-            <span className="badge">实时总功率 {overview?.energy.totalPowerWatts ?? 0} W</span>
+            <span className="badge">{overview?.energy.totalPowerWatts ?? 0} W</span>
           </div>
         </div>
 
         <div className="h3d-actions">
-          <div className="h3d-preset-group" title="切换 3D 视觉风格（可随参考案例持续调整）">
-            <Palette size={14} />
-            <select
-              aria-label="3D视觉风格"
-              value={stylePreset}
-              onChange={(e) => setStylePreset(e.target.value as VisualStylePresetId)}
+          {isAdmin && activePlan?.isSample !== false && (
+            <button
+              type="button"
+              className="btn-xs btn-accent"
+              disabled={savingPlan}
+              onClick={() => void handleLoadReal4BrPreset()}
             >
-              {VISUAL_STYLE_LIST.map((p) => (
-                <option key={p.id} value={p.id}>
-                  风格：{p.label}
+              <Home size={13} /> 载入我的四室两厅两卫真实户型
+            </button>
+          )}
+
+          {/* 自适应日夜主题 */}
+          <div className="h3d-preset-group" title="背景光影模式（不影响房屋装修材质本色）">
+            {isLightTheme ? <Sun size={13} /> : <Moon size={13} />}
+            <select
+              aria-label="背景主题模式"
+              value={themeMode}
+              onChange={(e) => setThemeMode(e.target.value as ThemeMode)}
+            >
+              <option value="adaptive">Adaptive（{isLightTheme ? '当前:白天' : '当前:夜间'}）</option>
+              <option value="light">Light 白天模式</option>
+              <option value="dark">Dark 夜间模式</option>
+            </select>
+          </div>
+
+          {/* 画质档位（兼顾开发PC与墙面平板） */}
+          <div className="h3d-preset-group" title="画质与性能档位">
+            <select
+              aria-label="渲染画质档位"
+              value={qualityTier}
+              onChange={(e) => setQualityTier(e.target.value as QualityTier)}
+            >
+              {(['high', 'balanced', 'tablet'] as QualityTier[]).map((t) => (
+                <option key={t} value={t}>
+                  {QUALITY_TIER_PROFILES[t].label}
                 </option>
               ))}
             </select>
@@ -460,29 +706,18 @@ export function Home3DPage({
 
           <button
             type="button"
+            className={`btn-xs ${cutawayWalls ? 'btn-accent' : ''}`}
+            onClick={() => setCutawayWalls((v) => !v)}
+          >
+            <Layers size={13} /> {cutawayWalls ? '半剖墙' : '全高墙'}
+          </button>
+
+          <button
+            type="button"
             className={`btn-xs ${interiorMode ? 'btn-accent' : ''}`}
             onClick={handleEnterInteriorView}
-            title="飞入室内低角度第一视角漫游"
           >
-            <Video size={13} /> 室内第一视角
-          </button>
-
-          <button
-            type="button"
-            className="btn-xs"
-            disabled={lightShowBusy}
-            onClick={() => void handleSequentialLightShow()}
-            title="模拟“把家一间间点亮”"
-          >
-            <Sparkles size={13} /> {lightShowBusy ? '点亮中...' : '逐间点亮演示'}
-          </button>
-
-          <button
-            type="button"
-            className={`btn-xs ${energyOpen ? 'btn-accent' : ''}`}
-            onClick={() => setEnergyOpen((v) => !v)}
-          >
-            <Zap size={13} /> 全屋用电
+            <Video size={13} /> 室内视角
           </button>
 
           <button
@@ -490,40 +725,54 @@ export function Home3DPage({
             className={`btn-xs ${showPins ? 'btn-accent' : ''}`}
             onClick={() => setShowPins((v) => !v)}
           >
-            <MapPin size={13} /> 设备浮标
+            <MapPin size={13} /> 浮标
           </button>
 
           <button
             type="button"
-            className={`btn-xs ${cutawayWalls ? 'btn-accent' : ''}`}
-            onClick={() => setCutawayWalls((v) => !v)}
+            className={`btn-xs ${energyOpen ? 'btn-accent' : ''}`}
+            onClick={() => setEnergyOpen((v) => !v)}
           >
-            <Layers size={13} /> {cutawayWalls ? '半剖墙体' : '全高墙体'}
+            <Zap size={13} /> 用电
           </button>
 
           <button
             type="button"
-            className={`btn-xs ${showOverlay ? 'btn-accent' : ''}`}
-            onClick={() => setShowOverlay((v) => !v)}
+            className={`btn-xs ${perfOpen ? 'btn-accent' : ''}`}
+            onClick={() => setPerfOpen((v) => !v)}
           >
-            <MapIcon size={13} /> {showOverlay ? '隐藏底图' : '户型底图叠加'}
+            <Activity size={13} /> 性能
           </button>
 
-          <button type="button" className="btn-xs" onClick={() => handleReturnWholeHome(false)}>
-            <Compass size={13} /> 全屋鸟瞰
+          <button
+            type="button"
+            className="btn-xs"
+            disabled={lightShowBusy}
+            onClick={() => void handleSequentialLightShow()}
+          >
+            <Sparkles size={13} /> {lightShowBusy ? '点亮中' : '逐间点亮'}
           </button>
 
-          <button type="button" className="btn-xs" onClick={() => handleReturnWholeHome(true)}>
-            <Eye size={13} /> 俯视平面
+          <button
+            type="button"
+            className={`btn-xs ${managerOpen ? 'btn-accent' : ''}`}
+            onClick={() => setManagerOpen((v) => !v)}
+          >
+            <SlidersHorizontal size={13} /> 户型与同步
           </button>
 
-          {isAdmin && (
-            <button type="button" className="btn-xs" onClick={() => setImportOpen(true)}>
-              <Upload size={13} /> 导入/校准户型
+          {isDirty && isAdmin && (
+            <button
+              type="button"
+              className="btn-xs btn-accent"
+              disabled={savingPlan}
+              onClick={() => void handleSaveDraftFloorPlan()}
+            >
+              <Save size={13} /> {savingPlan ? '同步中...' : '保存同步'}
             </button>
           )}
 
-          <button type="button" className="btn-xs" onClick={() => void loadData()}>
+          <button type="button" className="btn-xs" title="刷新数据" onClick={() => void loadData(true)}>
             <RefreshCw size={13} />
           </button>
         </div>
@@ -531,9 +780,14 @@ export function Home3DPage({
 
       {error && <div className="error-banner" style={{ margin: '6px 14px 0' }}>{error}</div>}
       {notice && (
-        <div className="notice-banner" style={{ margin: '6px 14px 0' }}>
-          <CheckCircle2 size={14} />
-          <span>{notice}</span>
+        <div className="notice-banner" style={{ margin: '6px 14px 0', justifyContent: 'space-between' }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+            <CheckCircle2 size={14} />
+            <span>{notice}</span>
+          </div>
+          <button type="button" className="icon-btn" aria-label="关闭提示" onClick={() => setNotice(null)}>
+            <X size={13} />
+          </button>
         </div>
       )}
 
@@ -541,7 +795,7 @@ export function Home3DPage({
         <div className="sh-approval-strip" style={{ margin: '6px 14px 0' }}>
           <div style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: 13 }}>
             <ShieldAlert size={15} color="#f59e0b" />
-            <span>3D 敏感设备待审批：{smartHomePending[0].description}</span>
+            <span>敏感设备待审批：{smartHomePending[0].description}</span>
             <button
               type="button"
               className="btn-xs btn-accent"
@@ -560,11 +814,11 @@ export function Home3DPage({
         </div>
       )}
 
-      {/* 主体 3D 视口 + 浮层导航 */}
+      {/* 主体 3D 舞台：房屋模型绝对主角 */}
       <div className="h3d-stage">
         <aside className="h3d-left-dock">
           <div className="h3d-dock-card">
-            <div className="h3d-dock-title">空间导航（11 区域）</div>
+            <div className="h3d-dock-title">空间聚焦（{navRooms.length} 区域）</div>
             <div className="h3d-room-list">
               <button
                 type="button"
@@ -573,26 +827,27 @@ export function Home3DPage({
               >
                 全屋视角
               </button>
-              {(overview?.rooms ?? []).map((rm) => (
+              {navRooms.map((rm) => (
                 <button
-                  key={rm.code}
+                  key={rm.roomId}
                   type="button"
-                  className={activeRoomCode === rm.code ? 'active' : ''}
+                  className={activeRoomCode === rm.roomCode ? 'active' : ''}
                   onClick={() => {
-                    setActiveRoomCode(rm.code)
+                    setActiveRoomCode(rm.roomCode)
                     setInteriorMode(false)
                     setCutawayWalls(true)
-                    engineRef.current?.focusRoom(rm.code)
+                    engineRef.current?.focusRoom(rm.roomCode)
                   }}
                 >
-                  {rm.name}
+                  <span>{rm.name}</span>
+                  <span className="muted-xs" style={{ float: 'right' }}>{rm.areaSqm}㎡</span>
                 </button>
               ))}
             </div>
           </div>
 
           <div className="h3d-dock-card">
-            <div className="h3d-dock-title">场景一键联动</div>
+            <div className="h3d-dock-title">场景联动</div>
             <div className="h3d-scene-pills">
               {[
                 ['home_arrive', '回家模式'],
@@ -626,6 +881,43 @@ export function Home3DPage({
           ) : (
             <div style={{ position: 'relative', flex: 1, minHeight: 360 }}>
               <div ref={canvasHostRef} className="h3d-canvas-host" style={{ height: '100%' }} />
+
+              {/* 左上角轻量视角控制簇（不遮挡房屋） */}
+              <div className="h3d-cam-pillbar">
+                <button type="button" className="btn-xs" onClick={() => handleReturnWholeHome(false)}>
+                  <Compass size={12} /> 默认等轴测
+                </button>
+                <button type="button" className="btn-xs" onClick={() => handleReturnWholeHome(true)}>
+                  <Eye size={12} /> 俯视
+                </button>
+                <button type="button" className="btn-xs" title="逆时针旋转90°" onClick={() => engineRef.current?.rotateByStep(-90)}>
+                  <RotateCcw size={12} />
+                </button>
+                <button type="button" className="btn-xs" title="顺时针旋转90°" onClick={() => engineRef.current?.rotateByStep(90)}>
+                  <RotateCw size={12} />
+                </button>
+                {activeRoomCode !== 'ALL' && (
+                  <button type="button" className="btn-xs btn-accent" onClick={() => handleReturnWholeHome(false)}>
+                    退出聚焦
+                  </button>
+                )}
+              </div>
+
+              {/* 实时性能遥测浮卡 */}
+              {perfOpen && perfSnapshot && (
+                <div className="h3d-perf-badge">
+                  <div>
+                    <strong>FPS: {perfSnapshot.avgFps}</strong>（1% Low {perfSnapshot.p5Fps}）·{' '}
+                    {perfSnapshot.isSleeping ? '静止休眠中' : perfSnapshot.isInteracting ? '拖拽保帧态' : '高清渲染'}
+                  </div>
+                  <div className="muted-xs">
+                    DrawCalls: {perfSnapshot.drawCalls} · Triangles: {perfSnapshot.triangles} · Geo: {perfSnapshot.geometries} · Tex: {perfSnapshot.textures}
+                    {perfSnapshot.usedJsHeapMb !== null ? ` · Heap: ${perfSnapshot.usedJsHeapMb}MB` : ''}
+                  </div>
+                </div>
+              )}
+
+              {/* 3D 悬浮设备状态标签 */}
               {visiblePins.length > 0 && (
                 <div className="h3d-pins-layer" aria-label="3D设备悬浮状态标签">
                   {visiblePins.map((pin) => {
@@ -653,7 +945,47 @@ export function Home3DPage({
                 </div>
               )}
 
-              {/* 视频同款暗色毛玻璃全屋用电浮层 */}
+              {/* 悬浮半透明设备控制卡（不遮挡画面中央房屋主体） */}
+              {selectedDevice && (
+                <aside className="h3d-floating-device-card">
+                  <div className="card-row" style={{ marginBottom: 8 }}>
+                    <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+                      <strong>设备控制</strong>
+                      <button
+                        type="button"
+                        className="icon-btn"
+                        title="上一个设备"
+                        onClick={() => handleCycleSelectedDevice(-1)}
+                      >
+                        <ChevronLeft size={14} />
+                      </button>
+                      <button
+                        type="button"
+                        className="icon-btn"
+                        title="下一个设备"
+                        onClick={() => handleCycleSelectedDevice(1)}
+                      >
+                        <ChevronRight size={14} />
+                      </button>
+                    </div>
+                    <button
+                      type="button"
+                      className="icon-btn"
+                      aria-label="关闭设备面板"
+                      onClick={() => setSelectedDeviceKey(null)}
+                    >
+                      <X size={15} />
+                    </button>
+                  </div>
+                  <DeviceControlPanel
+                    device={selectedDevice}
+                    busy={busyKey === selectedDevice.deviceKey}
+                    onControl={handleControlDevice}
+                  />
+                </aside>
+              )}
+
+              {/* 全屋用电毛玻璃看板 */}
               {energyOpen && overview && (
                 <div className="h3d-energy-overlay">
                   <div className="card-row" style={{ marginBottom: 10 }}>
@@ -680,7 +1012,7 @@ export function Home3DPage({
 
           <div className="h3d-bottom-strip">
             <span className="muted-xs" style={{ flexShrink: 0 }}>
-              点击 3D 浮标、模型或快捷标签控制设备（左键旋转 · 右键平移 · 滚轮缩放）：
+              左键旋转 · 右键平移 · 滚轮缩放 · 点击浮标或标签控设备：
             </span>
             <div className="h3d-device-chips">
               {roomDevices.map((d) => {
@@ -702,77 +1034,345 @@ export function Home3DPage({
             </div>
           </div>
         </div>
+      </div>
 
-        {/* 右侧设备交互抽屉 */}
-        {selectedDevice && (
-          <aside className="h3d-right-drawer">
+      {/* 轻量「户型管理与同步」抽屉（无 iframe，统一数据源 + 增量同步 + 版本历史恢复） */}
+      {managerOpen && houseModel && (
+        <div className="modal-backdrop" onClick={() => setManagerOpen(false)}>
+          <div className="modal-card h3d-manager-modal" onClick={(e) => e.stopPropagation()}>
             <div className="card-row" style={{ marginBottom: 10 }}>
-              <strong>设备实时控制面板</strong>
-              <button
-                type="button"
-                className="icon-btn"
-                aria-label="关闭设备面板"
-                onClick={() => setSelectedDeviceKey(null)}
-              >
+              <div>
+                <strong style={{ fontSize: 16 }}>户型管理与同步（{houseModel.house.name}）</strong>
+                <div className="muted-xs">
+                  {houseModel.rooms.length} 间房 · {houseModel.walls.length} 段墙 · {houseModel.furniture.length} 件家具 ·{' '}
+                  {houseModel.deviceBindings.length} 绑定设备
+                </div>
+              </div>
+              <button type="button" className="icon-btn" onClick={() => setManagerOpen(false)}>
                 <X size={16} />
               </button>
             </div>
-            <DeviceControlPanel
-              device={selectedDevice}
-              busy={busyKey === selectedDevice.deviceKey}
-              onControl={handleControlDevice}
-            />
-          </aside>
-        )}
-      </div>
 
-      {/* 户型导入与校准弹窗 */}
-      {importOpen && (
-        <div className="modal-backdrop">
-          <div className="modal-card" style={{ maxWidth: 560 }}>
-            <h3 style={{ marginTop: 0 }}>真实户型导入与人工尺寸校准（阶段二底座）</h3>
-            <p className="muted-xs" style={{ lineHeight: 1.5 }}>
-              支持上传真实房屋 PNG/JPG/PDF 户型图作为 3D 地面叠加参考，并人工录入总长宽米数进行比例校准。
-              注：普通图片仅作人工校准参考底图，不虚构 100% 自动建筑 CAD 逆向识别。
-            </p>
-
-            <label className="field">
-              <span>上传户型图文件（PNG / JPG / PDF）</span>
-              <input
-                type="file"
-                accept=".png,.jpg,.jpeg,.pdf"
-                disabled={uploading}
-                onChange={(e) => {
-                  const file = e.target.files?.[0]
-                  if (file) void handleFloorPlanUpload(file)
-                }}
-              />
-            </label>
-
-            <label className="field">
-              <span>户型名称</span>
-              <input
-                value={uploadName}
-                onChange={(e) => setUploadName(e.target.value)}
-                placeholder="例如：新房真实户型 v1"
-              />
-            </label>
-
-            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10 }}>
-              <label className="field">
-                <span>校准总宽度（米）</span>
-                <input value={uploadWidth} onChange={(e) => setUploadWidth(e.target.value)} />
-              </label>
-              <label className="field">
-                <span>校准总进深（米）</span>
-                <input value={uploadDepth} onChange={(e) => setUploadDepth(e.target.value)} />
-              </label>
+            <div className="tab-switch" style={{ gridTemplateColumns: 'repeat(5, 1fr)', marginBottom: 12 }}>
+              {[
+                ['rooms', '房间材质'],
+                ['furniture', '家具位置'],
+                ['bindings', '设备锚点'],
+                ['versions', '版本历史'],
+                ['import', '导入导出'],
+              ].map(([id, lbl]) => (
+                <button
+                  key={id}
+                  type="button"
+                  className={managerTab === id ? 'active' : ''}
+                  onClick={() => setManagerTab(id as typeof managerTab)}
+                >
+                  {lbl}
+                </button>
+              ))}
             </div>
 
-            {floorPlans.length > 0 && (
-              <div style={{ marginBottom: 14 }}>
-                <div style={{ fontSize: 12, color: 'var(--muted)', marginBottom: 6 }}>已有户型版本：</div>
-                <div style={{ display: 'flex', flexDirection: 'column', gap: 6, maxHeight: 140, overflowY: 'auto' }}>
+            {managerTab === 'rooms' && (
+              <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+                <label className="field">
+                  <span>选择房间</span>
+                  <select value={editingRoom?.roomId ?? ''} onChange={(e) => setEditRoomId(e.target.value)}>
+                    {houseModel.rooms.map((r) => (
+                      <option key={r.roomId} value={r.roomId}>
+                        {r.name} ({r.areaSqm}㎡)
+                      </option>
+                    ))}
+                  </select>
+                </label>
+                {editingRoom && (
+                  <>
+                    <label className="field">
+                      <span>房间名称</span>
+                      <input
+                        disabled={!isAdmin}
+                        value={editingRoom.name}
+                        onChange={(e) =>
+                          applyDraftChange(
+                            (prev) => ({
+                              ...prev,
+                              rooms: prev.rooms.map((r) =>
+                                r.roomId === editingRoom.roomId ? { ...r, name: e.target.value } : r,
+                              ),
+                            }),
+                            `重命名房间 ${editingRoom.name}`,
+                          )
+                        }
+                      />
+                    </label>
+                    <label className="field">
+                      <span>地板装修材质（保存后自动同步 Home 3D）</span>
+                      <select
+                        disabled={!isAdmin}
+                        value={editingRoom.floorMaterial}
+                        onChange={(e) =>
+                          applyDraftChange(
+                            (prev) => ({
+                              ...prev,
+                              rooms: prev.rooms.map((r) =>
+                                r.roomId === editingRoom.roomId ? { ...r, floorMaterial: e.target.value } : r,
+                              ),
+                            }),
+                            `更换 ${editingRoom.name} 地板材质为 ${e.target.value}`,
+                          )
+                        }
+                      >
+                        {FLOOR_MATERIAL_OPTIONS.map((opt) => (
+                          <option key={opt.value} value={opt.value}>
+                            {opt.label}
+                          </option>
+                        ))}
+                      </select>
+                    </label>
+                  </>
+                )}
+              </div>
+            )}
+
+            {managerTab === 'furniture' && (
+              <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+                <label className="field">
+                  <span>选择家具（共 {houseModel.furniture.length} 件）</span>
+                  <select value={editingFurn?.furnitureId ?? ''} onChange={(e) => setEditFurnId(e.target.value)}>
+                    {houseModel.furniture.map((f) => (
+                      <option key={f.furnitureId} value={f.furnitureId}>
+                        {f.modelKey} · ({f.position.x.toFixed(2)}m, {f.position.z.toFixed(2)}m)
+                      </option>
+                    ))}
+                  </select>
+                </label>
+                {editingFurn && isAdmin && (
+                  <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+                    <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+                      <button
+                        type="button"
+                        className="btn-xs"
+                        onClick={() =>
+                          applyDraftChange(
+                            (prev) => ({
+                              ...prev,
+                              furniture: prev.furniture.map((f) =>
+                                f.furnitureId === editingFurn.furnitureId
+                                  ? { ...f, position: { ...f.position, x: +(f.position.x - 0.35).toFixed(2) } }
+                                  : f,
+                              ),
+                            }),
+                            `移动家具 ${editingFurn.modelKey}`,
+                          )
+                        }
+                      >
+                        X -0.35m
+                      </button>
+                      <button
+                        type="button"
+                        className="btn-xs"
+                        onClick={() =>
+                          applyDraftChange(
+                            (prev) => ({
+                              ...prev,
+                              furniture: prev.furniture.map((f) =>
+                                f.furnitureId === editingFurn.furnitureId
+                                  ? { ...f, position: { ...f.position, x: +(f.position.x + 0.35).toFixed(2) } }
+                                  : f,
+                              ),
+                            }),
+                            `移动家具 ${editingFurn.modelKey}`,
+                          )
+                        }
+                      >
+                        X +0.35m
+                      </button>
+                      <button
+                        type="button"
+                        className="btn-xs"
+                        onClick={() =>
+                          applyDraftChange(
+                            (prev) => ({
+                              ...prev,
+                              furniture: prev.furniture.map((f) =>
+                                f.furnitureId === editingFurn.furnitureId
+                                  ? { ...f, position: { ...f.position, z: +(f.position.z - 0.35).toFixed(2) } }
+                                  : f,
+                              ),
+                            }),
+                            `移动家具 ${editingFurn.modelKey}`,
+                          )
+                        }
+                      >
+                        Z -0.35m
+                      </button>
+                      <button
+                        type="button"
+                        className="btn-xs"
+                        onClick={() =>
+                          applyDraftChange(
+                            (prev) => ({
+                              ...prev,
+                              furniture: prev.furniture.map((f) =>
+                                f.furnitureId === editingFurn.furnitureId
+                                  ? { ...f, position: { ...f.position, z: +(f.position.z + 0.35).toFixed(2) } }
+                                  : f,
+                              ),
+                            }),
+                            `移动家具 ${editingFurn.modelKey}`,
+                          )
+                        }
+                      >
+                        Z +0.35m
+                      </button>
+                      <button
+                        type="button"
+                        className="btn-xs"
+                        onClick={() =>
+                          applyDraftChange(
+                            (prev) => ({
+                              ...prev,
+                              furniture: prev.furniture.map((f) =>
+                                f.furnitureId === editingFurn.furnitureId
+                                  ? { ...f, rotationY: f.rotationY + Math.PI / 2 }
+                                  : f,
+                              ),
+                            }),
+                            `旋转家具 ${editingFurn.modelKey}`,
+                          )
+                        }
+                      >
+                        旋转 +90°
+                      </button>
+                      <button
+                        type="button"
+                        className="btn-xs"
+                        style={{ color: '#f87171' }}
+                        onClick={() =>
+                          applyDraftChange(
+                            (prev) => ({
+                              ...prev,
+                              furniture: prev.furniture.filter((f) => f.furnitureId !== editingFurn.furnitureId),
+                            }),
+                            `删除家具 ${editingFurn.modelKey}`,
+                          )
+                        }
+                      >
+                        <Trash2 size={12} /> 删除家具
+                      </button>
+                    </div>
+                  </div>
+                )}
+              </div>
+            )}
+
+            {managerTab === 'bindings' && (
+              <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+                <label className="field">
+                  <span>选择真实/虚拟智能设备</span>
+                  <select value={editingBinding?.deviceKey ?? ''} onChange={(e) => setBindDeviceKey(e.target.value)}>
+                    {houseModel.deviceBindings.map((b) => {
+                      const d = deviceMap.get(b.deviceKey)
+                      return (
+                        <option key={b.deviceKey} value={b.deviceKey}>
+                          {d?.name ?? b.deviceKey} ({b.roomCode})
+                        </option>
+                      )
+                    })}
+                  </select>
+                </label>
+                {editingBinding && isAdmin && (
+                  <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr 1fr', gap: 8 }}>
+                    <label className="field">
+                      <span>X (m)</span>
+                      <input
+                        type="number"
+                        step="0.1"
+                        value={editingBinding.position.x}
+                        onChange={(e) => {
+                          const x = Number(e.target.value)
+                          applyDraftChange(
+                            (prev) => ({
+                              ...prev,
+                              deviceBindings: prev.deviceBindings.map((b) =>
+                                b.deviceKey === editingBinding.deviceKey ? { ...b, position: { ...b.position, x } } : b,
+                              ),
+                            }),
+                            `调整设备 ${editingBinding.deviceKey} 坐标`,
+                          )
+                        }}
+                      />
+                    </label>
+                    <label className="field">
+                      <span>Y (m)</span>
+                      <input
+                        type="number"
+                        step="0.1"
+                        value={editingBinding.position.y}
+                        onChange={(e) => {
+                          const y = Number(e.target.value)
+                          applyDraftChange(
+                            (prev) => ({
+                              ...prev,
+                              deviceBindings: prev.deviceBindings.map((b) =>
+                                b.deviceKey === editingBinding.deviceKey ? { ...b, position: { ...b.position, y } } : b,
+                              ),
+                            }),
+                            `调整设备 ${editingBinding.deviceKey} 高度`,
+                          )
+                        }}
+                      />
+                    </label>
+                    <label className="field">
+                      <span>Z (m)</span>
+                      <input
+                        type="number"
+                        step="0.1"
+                        value={editingBinding.position.z}
+                        onChange={(e) => {
+                          const z = Number(e.target.value)
+                          applyDraftChange(
+                            (prev) => ({
+                              ...prev,
+                              deviceBindings: prev.deviceBindings.map((b) =>
+                                b.deviceKey === editingBinding.deviceKey ? { ...b, position: { ...b.position, z } } : b,
+                              ),
+                            }),
+                            `调整设备 ${editingBinding.deviceKey} 坐标`,
+                          )
+                        }}
+                      />
+                    </label>
+                  </div>
+                )}
+              </div>
+            )}
+
+            {managerTab === 'versions' && (
+              <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+                <div className="muted-xs">当前户型历史版本（点击恢复将生成新版本并自动同步 Home 3D）：</div>
+                <div style={{ maxHeight: 190, overflowY: 'auto', display: 'flex', flexDirection: 'column', gap: 6 }}>
+                  {versions.map((v) => (
+                    <div key={v.versionNo} className="card-row sh-log-row">
+                      <div>
+                        <strong>v{v.versionNo}</strong> · {v.changeSummary || v.name}
+                        <div className="muted-xs">{new Date(v.createdAt).toLocaleString()}</div>
+                      </div>
+                      {isAdmin && v.versionNo !== activePlan?.versionNo && (
+                        <button
+                          type="button"
+                          className="btn-xs"
+                          disabled={savingPlan}
+                          onClick={() => void handleRestoreVersion(v.versionNo)}
+                        >
+                          <History size={12} /> 恢复此版本
+                        </button>
+                      )}
+                    </div>
+                  ))}
+                </div>
+
+                <div className="muted-xs" style={{ marginTop: 6 }}>全部已保存户型方案：</div>
+                <div style={{ maxHeight: 130, overflowY: 'auto', display: 'flex', flexDirection: 'column', gap: 6 }}>
                   {floorPlans.map((fp) => (
                     <div key={fp.id} className="card-row sh-log-row">
                       <span>
@@ -782,13 +1382,15 @@ export function Home3DPage({
                       {fp.isActive ? (
                         <span className="badge badge-success">当前激活</span>
                       ) : (
-                        <button
-                          type="button"
-                          className="btn-xs"
-                          onClick={() => void handleActivateExistingPlan(fp.id)}
-                        >
-                          切换激活
-                        </button>
+                        isAdmin && (
+                          <button
+                            type="button"
+                            className="btn-xs"
+                            onClick={() => void handleActivateExistingPlan(fp.id)}
+                          >
+                            激活切换
+                          </button>
+                        )
                       )}
                     </div>
                   ))}
@@ -796,20 +1398,69 @@ export function Home3DPage({
               </div>
             )}
 
-            <div style={{ display: 'flex', gap: 8, justifyContent: 'flex-end' }}>
-              <button type="button" className="btn-secondary" onClick={() => setImportOpen(false)}>
-                关闭
-              </button>
-              <button
-                type="button"
-                className="btn-primary"
-                style={{ width: 'auto' }}
-                disabled={uploading}
-                onClick={() => void handleSaveCalibratedPlan()}
-              >
-                {uploading ? '处理中...' : '保存并激活校准户型'}
-              </button>
-            </div>
+            {managerTab === 'import' && (
+              <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+                <p className="muted-xs" style={{ margin: 0 }}>
+                  支持直接导入 house-plan-designer 的 <code>spec.json</code>、设计器导出的 <code>.json</code> 方案文件，或 JARVIS 统一户型 <code>.v2.json</code>。
+                </p>
+                <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+                  {isAdmin && (
+                    <button
+                      type="button"
+                      className="btn-xs btn-accent"
+                      disabled={savingPlan}
+                      onClick={() => void handleLoadReal4BrPreset()}
+                    >
+                      <Home size={13} /> 一键载入真实四室两厅两卫户型
+                    </button>
+                  )}
+                  <button type="button" className="btn-xs" onClick={handleExportUnifiedJson}>
+                    <Download size={13} /> 导出统一户型 JSON
+                  </button>
+                  <button type="button" className="btn-xs" onClick={() => setShowOverlay((v) => !v)}>
+                    <MapIcon size={13} /> {showOverlay ? '隐藏底图叠加' : '开启底图叠加'}
+                  </button>
+                </div>
+                {isAdmin && (
+                  <label className="field">
+                    <span>导入本地户型 JSON（spec.json / 设计器导出 .json）</span>
+                    <input
+                      type="file"
+                      accept=".json"
+                      onChange={(e) => {
+                        const file = e.target.files?.[0]
+                        if (file) void handleImportJsonFile(file)
+                      }}
+                    />
+                  </label>
+                )}
+              </div>
+            )}
+
+            {isAdmin && (
+              <div style={{ marginTop: 14, display: 'flex', gap: 8, alignItems: 'center', justifyContent: 'space-between' }}>
+                <input
+                  style={{ flex: 1, padding: '7px 10px', borderRadius: 8, border: '1px solid var(--border)', background: 'var(--bg)' }}
+                  value={changeSummary}
+                  onChange={(e) => setChangeSummary(e.target.value)}
+                  placeholder="本次修改备注（可选，例如：客厅更换橡木地板）"
+                />
+                <div style={{ display: 'flex', gap: 8 }}>
+                  <button type="button" className="btn-secondary" onClick={() => setManagerOpen(false)}>
+                    关闭
+                  </button>
+                  <button
+                    type="button"
+                    className="btn-primary"
+                    style={{ width: 'auto', padding: '8px 14px' }}
+                    disabled={savingPlan}
+                    onClick={() => void handleSaveDraftFloorPlan()}
+                  >
+                    <Upload size={14} /> {savingPlan ? '保存中...' : '保存并同步到 Home 3D'}
+                  </button>
+                </div>
+              </div>
+            )}
           </div>
         </div>
       )}
