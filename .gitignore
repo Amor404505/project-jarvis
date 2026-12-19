@@ -36,6 +36,8 @@ build/
 # Logs & local data
 logs/
 data/
+!web/src/data/
+!web/src/data/floorplan.json
 ai-service/data/models/
 *.log
 *.db

@@ -999,12 +999,12 @@ export class Home3DEngine {
         const leafW = Math.max(0.35, opLen - 0.08)
         const hingeAtEnd = op.hinge === 'to'
         const pivotX = hingeAtEnd ? end - 0.04 : start + 0.04
-        const doorAngle = hingeAtEnd ? -0.55 : 0.55
+        const doorAngle = hingeAtEnd ? -0.42 : 0.42
         const localCenterX = hingeAtEnd ? -leafW / 2 : leafW / 2
-        const leafCenter = new THREE.Vector3(localCenterX, doorH / 2, 0)
-          .applyAxisAngle(new THREE.Vector3(0, 1, 0), doorAngle)
-          .add(new THREE.Vector3(pivotX, 0, 0))
-        pushBox(doorMat, leafCenter.x, leafCenter.y, leafCenter.z, leafW, doorH, 0.04, origin, rotY + doorAngle)
+        const hingeWorld = new THREE.Vector3(pivotX, 0, 0)
+          .applyAxisAngle(new THREE.Vector3(0, 1, 0), rotY)
+          .add(origin)
+        pushBox(doorMat, localCenterX, doorH / 2, 0, leafW, doorH, 0.04, hingeWorld, rotY + doorAngle)
       }
 
       cursor = end

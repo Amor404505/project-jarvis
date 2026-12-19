@@ -5,6 +5,8 @@ import {
   Circle,
   GitBranch,
   MessageSquarePlus,
+  PanelRightClose,
+  PanelRightOpen,
   RotateCcw,
   Send,
   ShieldAlert,
@@ -146,6 +148,7 @@ export function ChatWorkflowPage({
   const [taskError, setTaskError] = useState<string | null>(null)
 
   const [rightTab, setRightTab] = useState<'todos' | 'memories' | 'tasks' | 'audit'>('todos')
+  const [inspectorOpen, setInspectorOpen] = useState(false)
   const [memorySubTab, setMemorySubTab] = useState<'basic' | 'layered'>('basic')
   const [layeredFilter, setLayeredFilter] = useState<string>('ALL')
   const [newTodo, setNewTodo] = useState('')
@@ -593,7 +596,7 @@ export function ChatWorkflowPage({
       : layeredMemories.filter((m) => m.memoryLayer === layeredFilter)
 
   return (
-    <div className="layout">
+    <div className={`layout ${inspectorOpen ? '' : 'inspector-collapsed'}`}>
       <aside className="sidebar">
         <div className="sidebar-head">
           <button
@@ -700,6 +703,16 @@ export function ChatWorkflowPage({
                 <option value="FAST">FAST（低延迟直答）</option>
                 <option value="DAG">COMPLEX_DAG（多 Agent 协同）</option>
               </select>
+
+              <button
+                type="button"
+                className={`icon-btn ${inspectorOpen ? 'active' : ''}`}
+                title={inspectorOpen ? '收起右侧信息栏' : '展开待办 / 记忆 / 任务 / 审计'}
+                aria-label={inspectorOpen ? '收起右侧信息栏' : '展开右侧信息栏'}
+                onClick={() => setInspectorOpen((v) => !v)}
+              >
+                {inspectorOpen ? <PanelRightClose size={16} /> : <PanelRightOpen size={16} />}
+              </button>
             </div>
           </div>
 
@@ -771,9 +784,9 @@ export function ChatWorkflowPage({
         <div className="chat-messages">
           {messages.length === 0 ? (
             <div className="empty-state">
-              <h3>你好，{user.displayName}</h3>
+              <h3>你好，{user.displayName}，欢迎回家</h3>
               <p>
-                已连接 MySQL、Spring Boot 与 FastAPI 统一模型路由、知识库混合检索与多 Agent DAG 调度。你可以直接对话，或挂载知识库 / 创建 DAG 工单：
+                我是你的私人家庭管家 JARVIS。无论是调节灯光空调、查询家里状态、记录日程待办，还是帮你整理资料与规划任务，直接告诉我就可以。
               </p>
               <div className="prompt-chips">
                 {STARTER_PROMPTS.map((p) => (
@@ -958,6 +971,7 @@ export function ChatWorkflowPage({
         </form>
       </main>
 
+      {inspectorOpen && (
       <aside className="inspector">
         <div className="inspector-tabs inspector-tabs-4">
           <button className={rightTab === 'todos' ? 'active' : ''} onClick={() => setRightTab('todos')}>
@@ -1185,6 +1199,7 @@ export function ChatWorkflowPage({
             ))}
         </div>
       </aside>
+      )}
 
       <ConfirmDialog
         open={confirmDeleteConv !== null}

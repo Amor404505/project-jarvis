@@ -32,6 +32,7 @@ import {
 import { api, getToken, subscribeSmartHomeEvents } from '../api'
 import { DeviceControlPanel } from '../components/DeviceControlPanel'
 import { EnergyDonutCard } from '../components/EnergyDonutCard'
+import { PhotorealHouseStage } from '../components/PhotorealHouseStage'
 import { Home3DEngine } from '../home3d/Home3DEngine'
 import {
   parseUploadedHouseJson,
@@ -135,6 +136,7 @@ export function Home3DPage({
 
   const [activeRoomCode, setActiveRoomCode] = useState<string>('ALL')
   const [selectedDeviceKey, setSelectedDeviceKey] = useState<string | null>(null)
+  const [viewMode, setViewMode] = useState<'photoreal' | '3d'>('photoreal')
   const [themeMode, setThemeMode] = useState<ThemeMode>(() => loadSavedThemeMode())
   const [resolvedTheme, setResolvedTheme] = useState<ResolvedTheme>(() => resolveAdaptiveTheme(loadSavedThemeMode()))
   const [qualityTier, setQualityTier] = useState<QualityTier>(() => detectRecommendedQualityTier())
@@ -178,7 +180,18 @@ export function Home3DPage({
         const [ov, plans] = await Promise.all([api.smartHomeOverview(), api.floorPlans()])
         setOverview(ov)
         setFloorPlans(plans)
-        const resolved = resolveActiveHouseModel(ov.activeFloorPlan, ov.devices)
+        let resolved = resolveActiveHouseModel(ov.activeFloorPlan, ov.devices)
+        if (ov.activeFloorPlan?.isSample !== false) {
+          try {
+            const resp = await fetch('/floorplans/real-4br-spec.json')
+            if (resp.ok) {
+              const specJson = await resp.json()
+              resolved = parseUploadedHouseJson(specJson, ov.devices)
+            }
+          } catch {
+            // 回退保留 resolved
+          }
+        }
         if (!isDirty || forceSyncDraft) {
           setHouseModel(resolved)
           setIsDirty(false)
@@ -229,8 +242,9 @@ export function Home3DPage({
     return () => window.removeEventListener('beforeunload', onBeforeUnload)
   }, [isDirty])
 
-  // 初始化 Three.js 引擎
+  // 初始化 Three.js 引擎（按需在 3D 自由旋转模式挂载，切回写实视图自动释放 GPU）
   useEffect(() => {
+    if (viewMode !== '3d') return
     const host = canvasHostRef.current
     if (!host) return
     try {
@@ -253,6 +267,15 @@ export function Home3DPage({
         },
       })
       engineRef.current = engine
+      engine.setThemeMode(themeMode)
+      engine.setQualityTier(qualityTier)
+      engine.setCutawayWalls(cutawayWalls)
+      if (houseModel) {
+        engine.loadUnifiedHouse(houseModel)
+      }
+      if (overview) {
+        engine.syncDeviceStates(overview.devices)
+      }
       setWebglError(null)
       return () => {
         engine.dispose()
@@ -261,7 +284,11 @@ export function Home3DPage({
     } catch (err) {
       setWebglError(err instanceof Error ? err.message : 'WebGL 初始化失败')
     }
-  }, [])
+  }, [viewMode])
+
+  useEffect(() => {
+    setResolvedTheme(resolveAdaptiveTheme(themeMode))
+  }, [themeMode])
 
   // 统一户型模型 + 设备状态实时驱动 Home 3D（增量更新，不刷新页面）
   useEffect(() => {
@@ -650,9 +677,9 @@ export function Home3DPage({
         <div className="h3d-title-group">
           <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
             <strong style={{ fontSize: 15 }}>JARVIS Home 3D</strong>
-            <span className={`badge ${activePlan?.isSample !== false ? 'badge-warn' : 'badge-success'}`}>
+            <span className="badge badge-success">
               {activePlan?.isSample !== false
-                ? '示例户型（非真实房屋）'
+                ? `${houseModel?.house.name || '四室两厅两卫真实户型'} · ${houseModel?.house.totalAreaSqm ?? 130.1}㎡`
                 : `${activePlan?.name} · v${activePlan?.versionNo} · ${houseModel?.house.totalAreaSqm ?? '--'}㎡`}
             </span>
             {isDirty && <span className="badge badge-warn">未保存修改</span>}
@@ -664,6 +691,23 @@ export function Home3DPage({
         </div>
 
         <div className="h3d-actions">
+          <div className="h3d-view-switch" role="group" aria-label="渲染视图模式">
+            <button
+              type="button"
+              className={`btn-xs ${viewMode === 'photoreal' ? 'btn-accent' : ''}`}
+              onClick={() => setViewMode('photoreal')}
+            >
+              <Sparkles size={13} /> 写实渲染
+            </button>
+            <button
+              type="button"
+              className={`btn-xs ${viewMode === '3d' ? 'btn-accent' : ''}`}
+              onClick={() => setViewMode('3d')}
+            >
+              <Compass size={13} /> 3D 自由旋转
+            </button>
+          </div>
+
           {isAdmin && activePlan?.isSample !== false && (
             <button
               type="button"
@@ -870,9 +914,67 @@ export function Home3DPage({
           </div>
         </aside>
 
-        {/* Three.js WebGL 容器 */}
+        {/* 写实照片级渲染 / Three.js WebGL 自由旋转舞台 */}
         <div className="h3d-canvas-wrap">
-          {webglError ? (
+          {viewMode === 'photoreal' ? (
+            <div style={{ position: 'relative', flex: 1, minHeight: 360, display: 'flex' }}>
+              <PhotorealHouseStage
+                theme={resolvedTheme}
+                devices={overview?.devices ?? []}
+                selectedRoom={activeRoomCode}
+                showCards={showPins}
+                onSelectRoom={(roomCode) => {
+                  setActiveRoomCode(roomCode)
+                  const roomDevs = (overview?.devices ?? []).filter((d) => d.roomCode === roomCode)
+                  if (roomDevs.length > 0) setSelectedDeviceKey(roomDevs[0].deviceKey)
+                }}
+                onQuickToggleLight={(lightDev) => {
+                  void handleControlDevice(lightDev.deviceKey, { power: !Boolean(lightDev.state?.power) })
+                }}
+                onSelectDevice={(devKey) => setSelectedDeviceKey(devKey)}
+              />
+
+              {/* 悬浮半透明设备控制卡（不遮挡画面中央房屋主体） */}
+              {selectedDevice && (
+                <aside className="h3d-floating-device-card">
+                  <div className="card-row" style={{ marginBottom: 8 }}>
+                    <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+                      <strong>设备控制</strong>
+                      <button
+                        type="button"
+                        className="icon-btn"
+                        title="上一个设备"
+                        onClick={() => handleCycleSelectedDevice(-1)}
+                      >
+                        <ChevronLeft size={14} />
+                      </button>
+                      <button
+                        type="button"
+                        className="icon-btn"
+                        title="下一个设备"
+                        onClick={() => handleCycleSelectedDevice(1)}
+                      >
+                        <ChevronRight size={14} />
+                      </button>
+                    </div>
+                    <button
+                      type="button"
+                      className="icon-btn"
+                      aria-label="关闭设备面板"
+                      onClick={() => setSelectedDeviceKey(null)}
+                    >
+                      <X size={15} />
+                    </button>
+                  </div>
+                  <DeviceControlPanel
+                    device={selectedDevice}
+                    busy={busyKey === selectedDevice.deviceKey}
+                    onControl={handleControlDevice}
+                  />
+                </aside>
+              )}
+            </div>
+          ) : webglError ? (
             <div className="h3d-fallback">
               <h3>WebGL 3D 上下文暂不可用</h3>
               <p>{webglError}</p>

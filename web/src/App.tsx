@@ -1,11 +1,11 @@
 import { useEffect, useRef, useState } from 'react'
-import { Bot, BookOpen, Box, Calendar, Cpu, Home, LogOut, MessageSquare, Tablet } from 'lucide-react'
+import { Bot, BookOpen, Box, Calendar, Cpu, Home, LogOut, MessageSquare, Settings, Tablet } from 'lucide-react'
 import { api, getToken, setToken } from './api'
 import { AuthGate } from './components/AuthGate'
 import { ChatWorkflowPage, type TurnExtraData } from './pages/ChatWorkflowPage'
 import { ControlPanelPage } from './pages/ControlPanelPage'
+import { DioramaPage } from './pages/DioramaPage'
 import { FamilyPage } from './pages/FamilyPage'
-import { Home3DPage } from './pages/Home3DPage'
 import { KnowledgePage } from './pages/KnowledgePage'
 import { ModelsPage } from './pages/ModelsPage'
 import { SmartHomePage } from './pages/SmartHomePage'
@@ -23,13 +23,13 @@ import type {
   UserInfo,
 } from './types'
 
-type ActiveView = 'chat' | 'smart-home' | 'control-panel' | 'home-3d' | 'family' | 'models' | 'knowledge'
+type ActiveView = 'chat' | 'smart-home' | 'control-panel' | 'home-3d' | 'diorama' | 'family' | 'models' | 'knowledge'
 
 function parseViewFromHash(): ActiveView {
   const hash = window.location.hash.replace(/^#\/?/, '')
   if (hash === 'smart-home') return 'smart-home'
   if (hash === 'control-panel') return 'control-panel'
-  if (hash === 'home-3d') return 'home-3d'
+  if (hash === 'home-3d' || hash === 'diorama') return 'home-3d'
   if (hash === 'family') return 'family'
   if (hash === 'models') return 'models'
   if (hash === 'knowledge') return 'knowledge'
@@ -39,6 +39,19 @@ function parseViewFromHash(): ActiveView {
 export default function App() {
   const [user, setUser] = useState<UserInfo | null>(null)
   const [activeView, setActiveView] = useState<ActiveView>(() => parseViewFromHash())
+  const [settingsMenuOpen, setSettingsMenuOpen] = useState(false)
+  const settingsRef = useRef<HTMLDivElement | null>(null)
+
+  useEffect(() => {
+    if (!settingsMenuOpen) return
+    const onDocClick = (e: MouseEvent) => {
+      if (settingsRef.current && !settingsRef.current.contains(e.target as Node)) {
+        setSettingsMenuOpen(false)
+      }
+    }
+    document.addEventListener('mousedown', onDocClick)
+    return () => document.removeEventListener('mousedown', onDocClick)
+  }, [settingsMenuOpen])
 
   const [managedProviders, setManagedProviders] = useState<ModelProviderView[]>([])
   const [envProviders, setEnvProviders] = useState<ProviderInfo[]>([])
@@ -149,6 +162,9 @@ export default function App() {
   }
 
   if (!user) {
+    if (activeView === 'diorama' || activeView === 'home-3d' && window.location.hash.includes('diorama')) {
+      return <DioramaPage standalone onBack={() => navigateTo('chat')} />
+    }
     return <AuthGate onAuthenticated={handleAuthenticated} />
   }
 
@@ -187,11 +203,11 @@ export default function App() {
             </button>
             <button
               type="button"
-              className={`nav-tab ${activeView === 'home-3d' ? 'active' : ''}`}
+              className={`nav-tab ${activeView === 'home-3d' || activeView === 'diorama' ? 'active' : ''}`}
               onClick={() => navigateTo('home-3d')}
             >
               <Box size={15} />
-              <span>3D 数字孪生</span>
+              <span>3D 空间</span>
             </button>
             <button
               type="button"
@@ -200,22 +216,6 @@ export default function App() {
             >
               <Calendar size={15} />
               <span>家庭与教育</span>
-            </button>
-            <button
-              type="button"
-              className={`nav-tab ${activeView === 'models' ? 'active' : ''}`}
-              onClick={() => navigateTo('models')}
-            >
-              <Cpu size={15} />
-              <span>模型管理</span>
-            </button>
-            <button
-              type="button"
-              className={`nav-tab ${activeView === 'knowledge' ? 'active' : ''}`}
-              onClick={() => navigateTo('knowledge')}
-            >
-              <BookOpen size={15} />
-              <span>知识库</span>
             </button>
           </nav>
         </div>
@@ -233,6 +233,43 @@ export default function App() {
           <span className="nav-user">
             <strong>{user.displayName}</strong> <span className="badge">{user.role}</span>
           </span>
+          <div className="nav-settings-anchor" ref={settingsRef}>
+            <button
+              type="button"
+              className={`icon-btn ${settingsMenuOpen || activeView === 'models' || activeView === 'knowledge' ? 'active' : ''}`}
+              title="系统设置（模型管理 / 知识库）"
+              aria-label="系统设置"
+              onClick={() => setSettingsMenuOpen((v) => !v)}
+            >
+              <Settings size={16} />
+            </button>
+            {settingsMenuOpen && (
+              <div className="nav-settings-menu">
+                <button
+                  type="button"
+                  className={activeView === 'models' ? 'active' : ''}
+                  onClick={() => {
+                    navigateTo('models')
+                    setSettingsMenuOpen(false)
+                  }}
+                >
+                  <Cpu size={14} />
+                  <span>模型管理</span>
+                </button>
+                <button
+                  type="button"
+                  className={activeView === 'knowledge' ? 'active' : ''}
+                  onClick={() => {
+                    navigateTo('knowledge')
+                    setSettingsMenuOpen(false)
+                  }}
+                >
+                  <BookOpen size={14} />
+                  <span>知识库</span>
+                </button>
+              </div>
+            )}
+          </div>
           <button type="button" className="icon-btn" title="退出登录" onClick={handleLogout}>
             <LogOut size={16} />
           </button>
@@ -293,15 +330,7 @@ export default function App() {
             onOpenVoiceChat={() => navigateTo('chat')}
           />
         )}
-        {activeView === 'home-3d' && (
-          <Home3DPage
-            userRole={user.role}
-            pendingActions={pendingActions}
-            onPendingActionsChanged={async () => {
-              setPendingActions(await api.pendingActions())
-            }}
-          />
-        )}
+        {(activeView === 'home-3d' || activeView === 'diorama') && <DioramaPage />}
         {activeView === 'family' && (
           <FamilyPage
             userRole={user.role}

@@ -1,0 +1,2876 @@
+{
+  "version": "1.0.0",
+  "meta": {
+    "name": "四室两厅两卫 · 智能微缩沙盘",
+    "subtitle": "约 130㎡ · 正交轴测建筑模型",
+    "units": "m",
+    "wallHeight": 2.3,
+    "baseboardHeight": 0.095,
+    "slabThickness": 0.24,
+    "bounds": {
+      "minX": -5.835,
+      "maxX": 5.835,
+      "minZ": -6.825,
+      "maxZ": 6.825,
+      "width": 11.67,
+      "depth": 13.65,
+      "centerX": 0,
+      "centerZ": 0
+    },
+    "camera": {
+      "zoom": 50,
+      "azimuthDeg": 35,
+      "elevationDeg": 46,
+      "targetOffset": [
+        0.1,
+        0.1,
+        0.15
+      ]
+    },
+    "colors": {
+      "wallSide": "#D8D0C4",
+      "wallCap": "#C2B9AE",
+      "slabSide": "#3A3E44",
+      "baseboard": "#9E9385",
+      "windowFrame": "#4A4D50",
+      "doorWood": "#9E7D5E",
+      "glass": "#BDD0DC",
+      "cream": "#EFECE6",
+      "oak": "#CBB292",
+      "morandiGrey": "#9AA0A6"
+    }
+  },
+  "floors": [
+    {
+      "id": "floor_bed_nw",
+      "name": "次卧（西北）",
+      "material": "wood",
+      "polygon": [
+        [
+          -5.715,
+          -6.705
+        ],
+        [
+          -2.455,
+          -6.705
+        ],
+        [
+          -2.455,
+          -3.335
+        ],
+        [
+          -3.665,
+          -3.335
+        ],
+        [
+          -3.665,
+          -3.865
+        ],
+        [
+          -5.715,
+          -3.865
+        ]
+      ]
+    },
+    {
+      "id": "floor_bed_nm",
+      "name": "次卧（北中）",
+      "material": "wood",
+      "polygon": [
+        [
+          -2.455,
+          -6.705
+        ],
+        [
+          0.535,
+          -6.705
+        ],
+        [
+          0.535,
+          -3.335
+        ],
+        [
+          -2.455,
+          -3.335
+        ]
+      ]
+    },
+    {
+      "id": "floor_kitchen",
+      "name": "厨房",
+      "material": "tile",
+      "polygon": [
+        [
+          0.535,
+          -6.205
+        ],
+        [
+          3.275,
+          -6.205
+        ],
+        [
+          3.275,
+          -3.335
+        ],
+        [
+          0.535,
+          -3.335
+        ]
+      ]
+    },
+    {
+      "id": "floor_guest_shower",
+      "name": "客卫淋浴",
+      "material": "microcement",
+      "polygon": [
+        [
+          -5.715,
+          -3.865
+        ],
+        [
+          -4.655,
+          -3.865
+        ],
+        [
+          -4.655,
+          -2.035
+        ],
+        [
+          -5.715,
+          -2.035
+        ]
+      ]
+    },
+    {
+      "id": "floor_guest_bath",
+      "name": "客卫",
+      "material": "tile",
+      "polygon": [
+        [
+          -4.655,
+          -3.865
+        ],
+        [
+          -3.665,
+          -3.865
+        ],
+        [
+          -3.665,
+          -2.035
+        ],
+        [
+          -4.655,
+          -2.035
+        ]
+      ]
+    },
+    {
+      "id": "floor_master_bath",
+      "name": "主卫",
+      "material": "tile",
+      "polygon": [
+        [
+          -5.715,
+          -2.035
+        ],
+        [
+          -3.325,
+          -2.035
+        ],
+        [
+          -3.325,
+          -0.055
+        ],
+        [
+          -5.715,
+          -0.055
+        ]
+      ]
+    },
+    {
+      "id": "floor_master_bed",
+      "name": "主卧",
+      "material": "wood-warm",
+      "polygon": [
+        [
+          -3.325,
+          -1.465
+        ],
+        [
+          -1.595,
+          -1.465
+        ],
+        [
+          -1.595,
+          0.045
+        ],
+        [
+          -2.095,
+          0.045
+        ],
+        [
+          -2.095,
+          4.405
+        ],
+        [
+          -5.715,
+          4.405
+        ],
+        [
+          -5.715,
+          -0.055
+        ],
+        [
+          -3.325,
+          -0.055
+        ]
+      ]
+    },
+    {
+      "id": "floor_bed_sm",
+      "name": "次卧（南中）",
+      "material": "wood",
+      "polygon": [
+        [
+          -2.095,
+          0.045
+        ],
+        [
+          1.125,
+          0.045
+        ],
+        [
+          1.125,
+          4.405
+        ],
+        [
+          -2.095,
+          4.405
+        ]
+      ]
+    },
+    {
+      "id": "floor_public",
+      "name": "客餐厅与玄关",
+      "material": "wood",
+      "polygon": [
+        [
+          -3.665,
+          -3.335
+        ],
+        [
+          3.275,
+          -3.335
+        ],
+        [
+          3.275,
+          -6.615
+        ],
+        [
+          5.265,
+          -6.615
+        ],
+        [
+          5.265,
+          -3.405
+        ],
+        [
+          4.915,
+          -3.405
+        ],
+        [
+          4.915,
+          -2.105
+        ],
+        [
+          5.715,
+          -2.105
+        ],
+        [
+          5.715,
+          -0.765
+        ],
+        [
+          5.265,
+          -0.765
+        ],
+        [
+          5.265,
+          4.405
+        ],
+        [
+          1.125,
+          4.405
+        ],
+        [
+          1.125,
+          0.045
+        ],
+        [
+          -1.595,
+          0.045
+        ],
+        [
+          -1.595,
+          -1.465
+        ],
+        [
+          -3.325,
+          -1.465
+        ],
+        [
+          -3.325,
+          -2.035
+        ],
+        [
+          -3.665,
+          -2.035
+        ]
+      ]
+    },
+    {
+      "id": "floor_terrace",
+      "name": "露台",
+      "material": "microcement",
+      "polygon": [
+        [
+          1.065,
+          4.405
+        ],
+        [
+          5.085,
+          4.405
+        ],
+        [
+          5.085,
+          6.765
+        ],
+        [
+          1.065,
+          6.765
+        ]
+      ],
+      "elevation": -0.02
+    }
+  ],
+  "walls": [
+    {
+      "id": "w0",
+      "start": [
+        -5.715,
+        -6.705
+      ],
+      "end": [
+        0.535,
+        -6.705
+      ],
+      "thickness": 0.24,
+      "height": 2.22,
+      "isExterior": true,
+      "openings": [
+        {
+          "id": "w0_o0",
+          "type": "window",
+          "from": 0.75,
+          "to": 2.6,
+          "sill": 0.9,
+          "head": 2.1
+        },
+        {
+          "id": "w0_o1",
+          "type": "window",
+          "from": 3.68,
+          "to": 5.39,
+          "sill": 0.9,
+          "head": 2.1
+        }
+      ]
+    },
+    {
+      "id": "w1",
+      "start": [
+        0.535,
+        -6.705
+      ],
+      "end": [
+        0.535,
+        -6.205
+      ],
+      "thickness": 0.24,
+      "height": 2.22,
+      "isExterior": true
+    },
+    {
+      "id": "w2",
+      "start": [
+        0.535,
+        -6.205
+      ],
+      "end": [
+        3.275,
+        -6.205
+      ],
+      "thickness": 0.24,
+      "height": 2.22,
+      "isExterior": true,
+      "openings": [
+        {
+          "id": "w2_o0",
+          "type": "window",
+          "from": 0.33,
+          "to": 1.32,
+          "sill": 1.1,
+          "head": 2.1
+        }
+      ]
+    },
+    {
+      "id": "w3",
+      "start": [
+        3.275,
+        -6.615
+      ],
+      "end": [
+        3.275,
+        -6.205
+      ],
+      "thickness": 0.24,
+      "height": 2.22,
+      "isExterior": true
+    },
+    {
+      "id": "w4",
+      "start": [
+        3.275,
+        -6.615
+      ],
+      "end": [
+        5.265,
+        -6.615
+      ],
+      "thickness": 0.24,
+      "height": 2.22,
+      "isExterior": true,
+      "openings": [
+        {
+          "id": "w4_o0",
+          "type": "door",
+          "from": 0.16,
+          "to": 1.37,
+          "sill": 0,
+          "head": 2.1,
+          "hinge": "to",
+          "swingSign": 1,
+          "swingAngleDeg": 0,
+          "isEntry": true
+        }
+      ]
+    },
+    {
+      "id": "w5",
+      "start": [
+        5.265,
+        -6.615
+      ],
+      "end": [
+        5.265,
+        -3.405
+      ],
+      "thickness": 0.24,
+      "height": 2.22,
+      "isExterior": true
+    },
+    {
+      "id": "w6",
+      "start": [
+        4.915,
+        -3.405
+      ],
+      "end": [
+        5.265,
+        -3.405
+      ],
+      "thickness": 0.24,
+      "height": 2.22,
+      "isExterior": true
+    },
+    {
+      "id": "w7",
+      "start": [
+        4.915,
+        -3.405
+      ],
+      "end": [
+        4.915,
+        -2.105
+      ],
+      "thickness": 0.24,
+      "height": 2.22,
+      "isExterior": true
+    },
+    {
+      "id": "w8",
+      "start": [
+        4.915,
+        -2.105
+      ],
+      "end": [
+        5.715,
+        -2.105
+      ],
+      "thickness": 0.24,
+      "height": 2.22,
+      "isExterior": true
+    },
+    {
+      "id": "w9",
+      "start": [
+        5.715,
+        -2.105
+      ],
+      "end": [
+        5.715,
+        -0.765
+      ],
+      "thickness": 0.24,
+      "height": 2.22,
+      "isExterior": true
+    },
+    {
+      "id": "w10",
+      "start": [
+        5.265,
+        -0.765
+      ],
+      "end": [
+        5.715,
+        -0.765
+      ],
+      "thickness": 0.24,
+      "height": 2.22,
+      "isExterior": true
+    },
+    {
+      "id": "w11",
+      "start": [
+        5.265,
+        -0.765
+      ],
+      "end": [
+        5.265,
+        4.405
+      ],
+      "thickness": 0.24,
+      "height": 2.22,
+      "isExterior": true
+    },
+    {
+      "id": "w12",
+      "start": [
+        -5.715,
+        4.405
+      ],
+      "end": [
+        5.265,
+        4.405
+      ],
+      "thickness": 0.24,
+      "height": 2.22,
+      "isExterior": true,
+      "openings": [
+        {
+          "id": "w12_o0",
+          "type": "window",
+          "from": 0.51,
+          "to": 3.06,
+          "sill": 0.9,
+          "head": 2.1
+        },
+        {
+          "id": "w12_o1",
+          "type": "window",
+          "from": 4.27,
+          "to": 6.05,
+          "sill": 0.9,
+          "head": 2.1
+        },
+        {
+          "id": "w12_o2",
+          "type": "sliding",
+          "from": 7.33,
+          "to": 9.99,
+          "sill": 0,
+          "head": 2.1
+        },
+        {
+          "id": "w12_o3",
+          "type": "floorWindow",
+          "from": 9.99,
+          "to": 10.63,
+          "sill": 0,
+          "head": 2.1
+        }
+      ]
+    },
+    {
+      "id": "w13",
+      "start": [
+        -5.715,
+        -6.705
+      ],
+      "end": [
+        -5.715,
+        4.405
+      ],
+      "thickness": 0.24,
+      "height": 2.22,
+      "isExterior": true,
+      "openings": [
+        {
+          "id": "w13_o0",
+          "type": "highWindow",
+          "from": 3.3,
+          "to": 4.14,
+          "sill": 1.4,
+          "head": 2.1
+        },
+        {
+          "id": "w13_o1",
+          "type": "highWindow",
+          "from": 4.86,
+          "to": 5.59,
+          "sill": 1.4,
+          "head": 2.1
+        }
+      ]
+    },
+    {
+      "id": "w14",
+      "start": [
+        -2.455,
+        -6.705
+      ],
+      "end": [
+        -2.455,
+        -3.335
+      ],
+      "thickness": 0.12,
+      "height": 2.22,
+      "isExterior": false
+    },
+    {
+      "id": "w15",
+      "start": [
+        0.535,
+        -6.205
+      ],
+      "end": [
+        0.535,
+        -3.335
+      ],
+      "thickness": 0.12,
+      "height": 2.22,
+      "isExterior": false
+    },
+    {
+      "id": "w16",
+      "start": [
+        3.275,
+        -6.205
+      ],
+      "end": [
+        3.275,
+        -3.335
+      ],
+      "thickness": 0.12,
+      "height": 2.22,
+      "isExterior": false,
+      "openings": [
+        {
+          "id": "w16_o0",
+          "type": "sliding",
+          "from": 0.25,
+          "to": 2.74,
+          "sill": 0,
+          "head": 2.1
+        }
+      ]
+    },
+    {
+      "id": "w17",
+      "start": [
+        0.535,
+        -3.335
+      ],
+      "end": [
+        3.275,
+        -3.335
+      ],
+      "thickness": 0.12,
+      "height": 2.22,
+      "isExterior": false,
+      "openings": [
+        {
+          "id": "w17_o0",
+          "type": "sliding",
+          "from": 0.62,
+          "to": 2.62,
+          "sill": 0,
+          "head": 2.1
+        }
+      ]
+    },
+    {
+      "id": "w18",
+      "start": [
+        -5.715,
+        -3.865
+      ],
+      "end": [
+        -3.665,
+        -3.865
+      ],
+      "thickness": 0.12,
+      "height": 2.22,
+      "isExterior": false
+    },
+    {
+      "id": "w19",
+      "start": [
+        -4.655,
+        -3.865
+      ],
+      "end": [
+        -4.655,
+        -2.035
+      ],
+      "thickness": 0.1,
+      "height": 2.22,
+      "isExterior": false,
+      "openings": [
+        {
+          "id": "w19_o0",
+          "type": "door",
+          "from": 0.79,
+          "to": 1.52,
+          "sill": 0,
+          "head": 2.1,
+          "hinge": "from",
+          "swingSign": 1,
+          "swingAngleDeg": 0,
+          "isEntry": false
+        }
+      ]
+    },
+    {
+      "id": "w20",
+      "start": [
+        -3.665,
+        -3.865
+      ],
+      "end": [
+        -3.665,
+        -3.335
+      ],
+      "thickness": 0.12,
+      "height": 2.22,
+      "isExterior": false
+    },
+    {
+      "id": "w21",
+      "start": [
+        -3.665,
+        -3.335
+      ],
+      "end": [
+        0.535,
+        -3.335
+      ],
+      "thickness": 0.12,
+      "height": 2.22,
+      "isExterior": false,
+      "openings": [
+        {
+          "id": "w21_o0",
+          "type": "door",
+          "from": 0.06,
+          "to": 1.08,
+          "sill": 0,
+          "head": 2.1,
+          "hinge": "to",
+          "swingSign": -1,
+          "swingAngleDeg": 14,
+          "isEntry": false
+        },
+        {
+          "id": "w21_o1",
+          "type": "door",
+          "from": 1.36,
+          "to": 2.33,
+          "sill": 0,
+          "head": 2.1,
+          "hinge": "from",
+          "swingSign": -1,
+          "swingAngleDeg": 14,
+          "isEntry": false
+        }
+      ]
+    },
+    {
+      "id": "w22",
+      "start": [
+        -3.665,
+        -3.335
+      ],
+      "end": [
+        -3.665,
+        -2.035
+      ],
+      "thickness": 0.12,
+      "height": 2.22,
+      "isExterior": false,
+      "openings": [
+        {
+          "id": "w22_o0",
+          "type": "door",
+          "from": 0.31,
+          "to": 1.12,
+          "sill": 0,
+          "head": 2.1,
+          "hinge": "to",
+          "swingSign": 1,
+          "swingAngleDeg": 0,
+          "isEntry": false
+        }
+      ]
+    },
+    {
+      "id": "w23",
+      "start": [
+        -5.715,
+        -2.035
+      ],
+      "end": [
+        -3.325,
+        -2.035
+      ],
+      "thickness": 0.12,
+      "height": 2.22,
+      "isExterior": false
+    },
+    {
+      "id": "w24",
+      "start": [
+        -3.325,
+        -2.035
+      ],
+      "end": [
+        -3.325,
+        -0.055
+      ],
+      "thickness": 0.12,
+      "height": 2.22,
+      "isExterior": false,
+      "openings": [
+        {
+          "id": "w24_o0",
+          "type": "door",
+          "from": 0.96,
+          "to": 1.89,
+          "sill": 0,
+          "head": 2.1,
+          "hinge": "to",
+          "swingSign": 1,
+          "swingAngleDeg": 0,
+          "isEntry": false
+        }
+      ]
+    },
+    {
+      "id": "w25",
+      "start": [
+        -5.715,
+        -0.055
+      ],
+      "end": [
+        -3.325,
+        -0.055
+      ],
+      "thickness": 0.12,
+      "height": 2.22,
+      "isExterior": false
+    },
+    {
+      "id": "w26",
+      "start": [
+        -3.325,
+        -1.465
+      ],
+      "end": [
+        -1.595,
+        -1.465
+      ],
+      "thickness": 0.12,
+      "height": 2.22,
+      "isExterior": false
+    },
+    {
+      "id": "w27",
+      "start": [
+        -1.595,
+        -1.465
+      ],
+      "end": [
+        -1.595,
+        0.045
+      ],
+      "thickness": 0.12,
+      "height": 2.22,
+      "isExterior": false,
+      "openings": [
+        {
+          "id": "w27_o0",
+          "type": "door",
+          "from": 0.46,
+          "to": 1.41,
+          "sill": 0,
+          "head": 2.1,
+          "hinge": "from",
+          "swingSign": 1,
+          "swingAngleDeg": 14,
+          "isEntry": false
+        }
+      ]
+    },
+    {
+      "id": "w28",
+      "start": [
+        -2.095,
+        0.045
+      ],
+      "end": [
+        -2.095,
+        4.405
+      ],
+      "thickness": 0.12,
+      "height": 2.22,
+      "isExterior": false
+    },
+    {
+      "id": "w29",
+      "start": [
+        -2.095,
+        0.045
+      ],
+      "end": [
+        1.125,
+        0.045
+      ],
+      "thickness": 0.12,
+      "height": 2.22,
+      "isExterior": false,
+      "openings": [
+        {
+          "id": "w29_o0",
+          "type": "door",
+          "from": 2.21,
+          "to": 3.14,
+          "sill": 0,
+          "head": 2.1,
+          "hinge": "to",
+          "swingSign": 1,
+          "swingAngleDeg": 14,
+          "isEntry": false
+        }
+      ]
+    },
+    {
+      "id": "w30",
+      "start": [
+        1.125,
+        0.045
+      ],
+      "end": [
+        1.125,
+        4.405
+      ],
+      "thickness": 0.12,
+      "height": 2.22,
+      "isExterior": false
+    },
+    {
+      "id": "w31",
+      "start": [
+        1.065,
+        4.405
+      ],
+      "end": [
+        1.065,
+        6.765
+      ],
+      "thickness": 0.12,
+      "height": 1.08,
+      "isExterior": false,
+      "isParapet": true,
+      "openings": [
+        {
+          "id": "w31_o0",
+          "type": "hole",
+          "from": 0.13,
+          "to": 2.22,
+          "sill": 1.1,
+          "head": 1.08
+        }
+      ]
+    },
+    {
+      "id": "w32",
+      "start": [
+        1.065,
+        6.765
+      ],
+      "end": [
+        5.085,
+        6.765
+      ],
+      "thickness": 0.12,
+      "height": 1.08,
+      "isExterior": false,
+      "isParapet": true,
+      "openings": [
+        {
+          "id": "w32_o0",
+          "type": "hole",
+          "from": 0.13,
+          "to": 3.89,
+          "sill": 1.1,
+          "head": 1.08
+        }
+      ]
+    },
+    {
+      "id": "w33",
+      "start": [
+        5.085,
+        4.405
+      ],
+      "end": [
+        5.085,
+        6.765
+      ],
+      "thickness": 0.12,
+      "height": 1.08,
+      "isExterior": false,
+      "isParapet": true,
+      "openings": [
+        {
+          "id": "w33_o0",
+          "type": "hole",
+          "from": 0.13,
+          "to": 2.22,
+          "sill": 1.1,
+          "head": 1.08
+        }
+      ]
+    }
+  ],
+  "structures": [
+    {
+      "id": "st0",
+      "kind": "flue",
+      "center": [
+        0.865,
+        -3.755
+      ],
+      "width": 0.44,
+      "depth": 0.44,
+      "height": 2.22
+    },
+    {
+      "id": "st1",
+      "kind": "column",
+      "center": [
+        1.415,
+        4.645
+      ],
+      "width": 0.36,
+      "depth": 0.24,
+      "height": 2.22
+    }
+  ],
+  "rugs": [
+    {
+      "id": "rug_living",
+      "center": [
+        3.035,
+        2.035
+      ],
+      "width": 2.35,
+      "depth": 3.15,
+      "rotDeg": 0,
+      "color": "#D8D3C9",
+      "borderColor": "#B5AEA2"
+    },
+    {
+      "id": "rug_master",
+      "center": [
+        -4.165,
+        2.475
+      ],
+      "width": 2.05,
+      "depth": 2.45,
+      "rotDeg": 0,
+      "color": "#D6D0C5",
+      "borderColor": "#B1AA9E"
+    },
+    {
+      "id": "rug_bed_sm",
+      "center": [
+        -0.605,
+        2.495
+      ],
+      "width": 1.75,
+      "depth": 2.15,
+      "rotDeg": 0,
+      "color": "#DCD8CF",
+      "borderColor": "#BDB6A9"
+    }
+  ],
+  "furniture": [
+    {
+      "id": "f_0_bed",
+      "type": "bed",
+      "position": [
+        -4.525,
+        -5.655
+      ],
+      "rotDeg": 270,
+      "size": [
+        1.56,
+        2.04,
+        0.96
+      ],
+      "variant": "queen",
+      "accentColor": "#989FA3"
+    },
+    {
+      "id": "f_1_nightstand",
+      "type": "nightstand",
+      "position": [
+        -5.305,
+        -4.595
+      ],
+      "rotDeg": 270,
+      "size": [
+        0.46,
+        0.42,
+        0.52
+      ]
+    },
+    {
+      "id": "f_2_curtain",
+      "type": "curtain",
+      "position": [
+        -4.045,
+        -6.515
+      ],
+      "rotDeg": 0,
+      "size": [
+        2.1,
+        0.14,
+        2.08
+      ]
+    },
+    {
+      "id": "f_3_acWall",
+      "type": "acWall",
+      "position": [
+        -2.625,
+        -5.225
+      ],
+      "rotDeg": 90,
+      "size": [
+        0.88,
+        0.22,
+        0.28
+      ]
+    },
+    {
+      "id": "f_4_bed",
+      "type": "bed",
+      "position": [
+        -0.675,
+        -5.475
+      ],
+      "rotDeg": 90,
+      "size": [
+        1.56,
+        2.04,
+        0.96
+      ],
+      "variant": "queen",
+      "accentColor": "#A2A69B"
+    },
+    {
+      "id": "f_5_wardrobe",
+      "type": "wardrobe",
+      "position": [
+        -0.205,
+        -3.66
+      ],
+      "rotDeg": 180,
+      "size": [
+        1.34,
+        0.52,
+        2.06
+      ]
+    },
+    {
+      "id": "f_6_nightstand",
+      "type": "nightstand",
+      "position": [
+        0.115,
+        -4.435
+      ],
+      "rotDeg": 90,
+      "size": [
+        0.46,
+        0.42,
+        0.52
+      ]
+    },
+    {
+      "id": "f_7_curtain",
+      "type": "curtain",
+      "position": [
+        -1.185,
+        -6.515
+      ],
+      "rotDeg": 0,
+      "size": [
+        1.95,
+        0.14,
+        2.08
+      ]
+    },
+    {
+      "id": "f_8_acWall",
+      "type": "acWall",
+      "position": [
+        -2.275,
+        -5.115
+      ],
+      "rotDeg": 270,
+      "size": [
+        0.88,
+        0.22,
+        0.28
+      ]
+    },
+    {
+      "id": "f_9_kitchenCounterL",
+      "type": "kitchenCounterL",
+      "position": [
+        1.595,
+        -5.215
+      ],
+      "rotDeg": 0,
+      "size": [
+        2.04,
+        1.88,
+        0.86
+      ]
+    },
+    {
+      "id": "f_10_shoeCabinet",
+      "type": "shoeCabinet",
+      "position": [
+        4.875,
+        -4.735
+      ],
+      "rotDeg": 90,
+      "size": [
+        1.85,
+        0.36,
+        1.05
+      ]
+    },
+    {
+      "id": "f_11_fridge",
+      "type": "fridge",
+      "position": [
+        5.215,
+        -1.435
+      ],
+      "rotDeg": 90,
+      "size": [
+        0.82,
+        0.68,
+        1.86
+      ]
+    },
+    {
+      "id": "f_12_diningTable",
+      "type": "diningTable",
+      "position": [
+        1.795,
+        -1.575
+      ],
+      "rotDeg": 0,
+      "size": [
+        1.58,
+        0.88,
+        0.75
+      ]
+    },
+    {
+      "id": "f_13_diningChair",
+      "type": "diningChair",
+      "position": [
+        1.415,
+        -2.205
+      ],
+      "rotDeg": 0,
+      "size": [
+        0.46,
+        0.46,
+        0.8
+      ]
+    },
+    {
+      "id": "f_14_diningChair",
+      "type": "diningChair",
+      "position": [
+        2.175,
+        -2.205
+      ],
+      "rotDeg": 0,
+      "size": [
+        0.46,
+        0.46,
+        0.8
+      ]
+    },
+    {
+      "id": "f_15_diningChair",
+      "type": "diningChair",
+      "position": [
+        1.415,
+        -0.945
+      ],
+      "rotDeg": 180,
+      "size": [
+        0.46,
+        0.46,
+        0.8
+      ]
+    },
+    {
+      "id": "f_16_diningChair",
+      "type": "diningChair",
+      "position": [
+        2.175,
+        -0.945
+      ],
+      "rotDeg": 180,
+      "size": [
+        0.46,
+        0.46,
+        0.8
+      ]
+    },
+    {
+      "id": "f_17_diningChair",
+      "type": "diningChair",
+      "position": [
+        0.815,
+        -1.575
+      ],
+      "rotDeg": 270,
+      "size": [
+        0.46,
+        0.46,
+        0.8
+      ]
+    },
+    {
+      "id": "f_18_diningChair",
+      "type": "diningChair",
+      "position": [
+        2.775,
+        -1.575
+      ],
+      "rotDeg": 90,
+      "size": [
+        0.46,
+        0.46,
+        0.8
+      ]
+    },
+    {
+      "id": "f_19_sofa",
+      "type": "sofa",
+      "position": [
+        1.795,
+        2.045
+      ],
+      "rotDeg": 270,
+      "size": [
+        2.72,
+        0.94,
+        0.82
+      ],
+      "accentColor": "#98A39B"
+    },
+    {
+      "id": "f_20_coffeeTable",
+      "type": "coffeeTable",
+      "position": [
+        2.935,
+        2.045
+      ],
+      "rotDeg": 90,
+      "size": [
+        1.28,
+        0.72,
+        0.38
+      ]
+    },
+    {
+      "id": "f_21_tvCabinet",
+      "type": "tvCabinet",
+      "position": [
+        4.935,
+        2.045
+      ],
+      "rotDeg": 90,
+      "size": [
+        2.32,
+        0.38,
+        0.44
+      ]
+    },
+    {
+      "id": "f_22_acFloor",
+      "type": "acFloor",
+      "position": [
+        4.835,
+        0.025
+      ],
+      "rotDeg": 90,
+      "size": [
+        0.42,
+        0.36,
+        1.76
+      ]
+    },
+    {
+      "id": "f_23_curtain",
+      "type": "curtain",
+      "position": [
+        3.305,
+        4.125
+      ],
+      "rotDeg": 180,
+      "size": [
+        3.45,
+        0.14,
+        2.08
+      ]
+    },
+    {
+      "id": "f_24_plant",
+      "type": "plant",
+      "position": [
+        1.575,
+        3.885
+      ],
+      "rotDeg": 0,
+      "size": [
+        0.55,
+        0.55,
+        1.15
+      ]
+    },
+    {
+      "id": "f_25_shower",
+      "type": "shower",
+      "position": [
+        -5.185,
+        -3.645
+      ],
+      "rotDeg": 0,
+      "size": [
+        0.85,
+        0.85,
+        2
+      ]
+    },
+    {
+      "id": "f_26_toilet",
+      "type": "toilet",
+      "position": [
+        -4.165,
+        -3.455
+      ],
+      "rotDeg": 0,
+      "size": [
+        0.4,
+        0.66,
+        0.74
+      ]
+    },
+    {
+      "id": "f_27_vanity",
+      "type": "vanity",
+      "position": [
+        -2.605,
+        -1.815
+      ],
+      "rotDeg": 180,
+      "size": [
+        0.96,
+        0.46,
+        0.82
+      ]
+    },
+    {
+      "id": "f_28_vanity",
+      "type": "vanity",
+      "position": [
+        -5.305,
+        -1.015
+      ],
+      "rotDeg": 270,
+      "size": [
+        1.24,
+        0.46,
+        0.82
+      ]
+    },
+    {
+      "id": "f_29_toilet",
+      "type": "toilet",
+      "position": [
+        -3.935,
+        -1.595
+      ],
+      "rotDeg": 0,
+      "size": [
+        0.4,
+        0.66,
+        0.74
+      ]
+    },
+    {
+      "id": "f_30_wardrobe",
+      "type": "wardrobe",
+      "position": [
+        -4.435,
+        0.345
+      ],
+      "rotDeg": 0,
+      "size": [
+        2.14,
+        0.54,
+        2.06
+      ]
+    },
+    {
+      "id": "f_31_bed",
+      "type": "bed",
+      "position": [
+        -4.525,
+        2.475
+      ],
+      "rotDeg": 270,
+      "size": [
+        1.84,
+        2.1,
+        1.02
+      ],
+      "variant": "king",
+      "accentColor": "#8F969C"
+    },
+    {
+      "id": "f_32_nightstand",
+      "type": "nightstand",
+      "position": [
+        -5.365,
+        1.255
+      ],
+      "rotDeg": 270,
+      "size": [
+        0.48,
+        0.42,
+        0.52
+      ]
+    },
+    {
+      "id": "f_33_nightstand",
+      "type": "nightstand",
+      "position": [
+        -5.365,
+        3.695
+      ],
+      "rotDeg": 270,
+      "size": [
+        0.48,
+        0.42,
+        0.52
+      ]
+    },
+    {
+      "id": "f_34_curtain",
+      "type": "curtain",
+      "position": [
+        -3.935,
+        4.125
+      ],
+      "rotDeg": 180,
+      "size": [
+        2.65,
+        0.14,
+        2.08
+      ]
+    },
+    {
+      "id": "f_35_acWall",
+      "type": "acWall",
+      "position": [
+        -2.285,
+        2.475
+      ],
+      "rotDeg": 90,
+      "size": [
+        0.9,
+        0.22,
+        0.28
+      ]
+    },
+    {
+      "id": "f_36_wardrobe",
+      "type": "wardrobe",
+      "position": [
+        -1.125,
+        0.445
+      ],
+      "rotDeg": 0,
+      "size": [
+        1.66,
+        0.54,
+        2.06
+      ]
+    },
+    {
+      "id": "f_37_bed",
+      "type": "bed",
+      "position": [
+        -0.925,
+        2.495
+      ],
+      "rotDeg": 270,
+      "size": [
+        1.56,
+        2.04,
+        0.96
+      ],
+      "variant": "queen",
+      "accentColor": "#9C988F"
+    },
+    {
+      "id": "f_38_nightstand",
+      "type": "nightstand",
+      "position": [
+        -1.805,
+        1.425
+      ],
+      "rotDeg": 270,
+      "size": [
+        0.46,
+        0.42,
+        0.52
+      ]
+    },
+    {
+      "id": "f_39_nightstand",
+      "type": "nightstand",
+      "position": [
+        -1.805,
+        3.565
+      ],
+      "rotDeg": 270,
+      "size": [
+        0.46,
+        0.42,
+        0.52
+      ]
+    },
+    {
+      "id": "f_40_curtain",
+      "type": "curtain",
+      "position": [
+        -0.545,
+        4.125
+      ],
+      "rotDeg": 180,
+      "size": [
+        1.95,
+        0.14,
+        2.08
+      ]
+    },
+    {
+      "id": "f_41_acWall",
+      "type": "acWall",
+      "position": [
+        0.935,
+        2.495
+      ],
+      "rotDeg": 90,
+      "size": [
+        0.88,
+        0.22,
+        0.28
+      ]
+    },
+    {
+      "id": "f_42_washer",
+      "type": "washer",
+      "position": [
+        4.575,
+        5.885
+      ],
+      "rotDeg": 90,
+      "size": [
+        0.62,
+        0.62,
+        0.86
+      ]
+    },
+    {
+      "id": "f_43_plant",
+      "type": "plant",
+      "position": [
+        1.535,
+        6.165
+      ],
+      "rotDeg": 0,
+      "size": [
+        0.62,
+        0.62,
+        1.25
+      ]
+    },
+    {
+      "id": "f_44_plant",
+      "type": "plant",
+      "position": [
+        1.595,
+        5.015
+      ],
+      "rotDeg": 0,
+      "size": [
+        0.46,
+        0.46,
+        0.92
+      ]
+    }
+  ],
+  "rooms": [
+    {
+      "id": "living",
+      "name": "客厅",
+      "labelPos": [
+        3.205,
+        2.045
+      ],
+      "lights": [
+        {
+          "id": "living_main",
+          "roomId": "living",
+          "name": "客厅主灯",
+          "shortName": "主灯",
+          "fixtureType": "ring_chandelier",
+          "lightKind": "point",
+          "position": [
+            3.205,
+            2,
+            2.045
+          ],
+          "hotspotPosition": [
+            3.205,
+            2.4,
+            2.045
+          ],
+          "color": "#FFC98B",
+          "colorTempLabel": "2900K",
+          "intensityMax": 7.2,
+          "distance": 6.2,
+          "decay": 2,
+          "castShadow": true,
+          "defaultOn": true,
+          "defaultBrightness": 82,
+          "accentGlowSize": [
+            3.2,
+            3.2
+          ]
+        },
+        {
+          "id": "living_strip",
+          "roomId": "living",
+          "name": "客厅灯带",
+          "shortName": "灯带",
+          "fixtureType": "led_strip",
+          "lightKind": "point",
+          "position": [
+            4.875,
+            1.38,
+            2.045
+          ],
+          "hotspotPosition": [
+            4.995,
+            2.4,
+            2.045
+          ],
+          "color": "#FFB462",
+          "colorTempLabel": "2700K",
+          "intensityMax": 4.4,
+          "distance": 4,
+          "decay": 2,
+          "castShadow": false,
+          "defaultOn": true,
+          "defaultBrightness": 78,
+          "rotDeg": 90,
+          "stripSize": [
+            2.35,
+            0.05,
+            0.06
+          ],
+          "accentGlowSize": [
+            2.9,
+            1.8
+          ]
+        }
+      ],
+      "focus": {
+        "target": [
+          3,
+          0.4,
+          2
+        ],
+        "azimuthDeg": 34,
+        "elevationDeg": 44,
+        "zoom": 72
+      },
+      "temperature": 24.5,
+      "humidity": 46
+    },
+    {
+      "id": "dining",
+      "name": "餐厅",
+      "labelPos": [
+        1.795,
+        -1.575
+      ],
+      "lights": [
+        {
+          "id": "dining_pendant",
+          "roomId": "dining",
+          "name": "餐厅吊灯",
+          "shortName": "吊灯",
+          "fixtureType": "linear_pendant",
+          "lightKind": "spot",
+          "position": [
+            1.795,
+            1.98,
+            -1.575
+          ],
+          "hotspotPosition": [
+            1.795,
+            2.4,
+            -1.575
+          ],
+          "targetOffset": [
+            0,
+            -1.98,
+            0
+          ],
+          "color": "#FFC27A",
+          "colorTempLabel": "2800K",
+          "intensityMax": 7.6,
+          "distance": 5.2,
+          "decay": 2,
+          "castShadow": true,
+          "defaultOn": true,
+          "defaultBrightness": 85,
+          "accentGlowSize": [
+            2.6,
+            2.2
+          ]
+        }
+      ],
+      "focus": {
+        "target": [
+          1.8,
+          0.4,
+          -1.5
+        ],
+        "azimuthDeg": 38,
+        "elevationDeg": 46,
+        "zoom": 74
+      },
+      "temperature": 24.2,
+      "humidity": 48
+    },
+    {
+      "id": "master_bed",
+      "name": "主卧",
+      "labelPos": [
+        -3.995,
+        2.475
+      ],
+      "lights": [
+        {
+          "id": "master_bed",
+          "roomId": "master_bed",
+          "name": "主卧主灯",
+          "shortName": "主卧",
+          "fixtureType": "halo_dome",
+          "lightKind": "point",
+          "position": [
+            -3.995,
+            2,
+            2.475
+          ],
+          "hotspotPosition": [
+            -3.995,
+            2.4,
+            2.475
+          ],
+          "color": "#FFB870",
+          "colorTempLabel": "2700K",
+          "intensityMax": 6,
+          "distance": 5,
+          "decay": 2,
+          "castShadow": true,
+          "defaultOn": true,
+          "defaultBrightness": 72,
+          "accentGlowSize": [
+            2.8,
+            2.8
+          ]
+        }
+      ],
+      "focus": {
+        "target": [
+          -3.9,
+          0.4,
+          2.4
+        ],
+        "azimuthDeg": 42,
+        "elevationDeg": 46,
+        "zoom": 76
+      },
+      "temperature": 23.6,
+      "humidity": 50
+    },
+    {
+      "id": "bed_nw",
+      "name": "次卧-西北",
+      "labelPos": [
+        -4.045,
+        -5.155
+      ],
+      "lights": [
+        {
+          "id": "bed_nw",
+          "roomId": "bed_nw",
+          "name": "次卧-西北",
+          "shortName": "西北卧",
+          "fixtureType": "halo_dome",
+          "lightKind": "point",
+          "position": [
+            -4.045,
+            2,
+            -5.155
+          ],
+          "hotspotPosition": [
+            -4.045,
+            2.4,
+            -5.155
+          ],
+          "color": "#FFCB94",
+          "colorTempLabel": "2900K",
+          "intensityMax": 5.2,
+          "distance": 4.8,
+          "decay": 2,
+          "castShadow": false,
+          "defaultOn": false,
+          "defaultBrightness": 75,
+          "accentGlowSize": [
+            2.4,
+            2.4
+          ]
+        }
+      ],
+      "focus": {
+        "target": [
+          -4,
+          0.4,
+          -5.1
+        ],
+        "azimuthDeg": 38,
+        "elevationDeg": 48,
+        "zoom": 78
+      },
+      "temperature": 22.8,
+      "humidity": 49
+    },
+    {
+      "id": "bed_nm",
+      "name": "次卧-北中",
+      "labelPos": [
+        -0.965,
+        -5.055
+      ],
+      "lights": [
+        {
+          "id": "bed_nm",
+          "roomId": "bed_nm",
+          "name": "次卧-北中",
+          "shortName": "北中卧",
+          "fixtureType": "halo_dome",
+          "lightKind": "point",
+          "position": [
+            -0.965,
+            2,
+            -5.055
+          ],
+          "hotspotPosition": [
+            -0.965,
+            2.4,
+            -5.055
+          ],
+          "color": "#FFCB94",
+          "colorTempLabel": "2900K",
+          "intensityMax": 5.2,
+          "distance": 4.8,
+          "decay": 2,
+          "castShadow": false,
+          "defaultOn": false,
+          "defaultBrightness": 75,
+          "accentGlowSize": [
+            2.4,
+            2.4
+          ]
+        }
+      ],
+      "focus": {
+        "target": [
+          -1,
+          0.4,
+          -5
+        ],
+        "azimuthDeg": 35,
+        "elevationDeg": 48,
+        "zoom": 78
+      },
+      "temperature": 22.5,
+      "humidity": 47
+    },
+    {
+      "id": "bed_sm",
+      "name": "次卧-南中",
+      "labelPos": [
+        -0.485,
+        2.495
+      ],
+      "lights": [
+        {
+          "id": "bed_sm",
+          "roomId": "bed_sm",
+          "name": "次卧-南中",
+          "shortName": "南中卧",
+          "fixtureType": "halo_dome",
+          "lightKind": "point",
+          "position": [
+            -0.485,
+            2,
+            2.495
+          ],
+          "hotspotPosition": [
+            -0.485,
+            2.4,
+            2.495
+          ],
+          "color": "#FFC686",
+          "colorTempLabel": "2800K",
+          "intensityMax": 5.6,
+          "distance": 5,
+          "decay": 2,
+          "castShadow": false,
+          "defaultOn": true,
+          "defaultBrightness": 68,
+          "accentGlowSize": [
+            2.5,
+            2.5
+          ]
+        }
+      ],
+      "focus": {
+        "target": [
+          -0.5,
+          0.4,
+          2.5
+        ],
+        "azimuthDeg": 36,
+        "elevationDeg": 46,
+        "zoom": 76
+      },
+      "temperature": 23.1,
+      "humidity": 48
+    },
+    {
+      "id": "kitchen",
+      "name": "厨房",
+      "labelPos": [
+        1.945,
+        -4.735
+      ],
+      "lights": [
+        {
+          "id": "kitchen",
+          "roomId": "kitchen",
+          "name": "厨房灯",
+          "shortName": "厨房",
+          "fixtureType": "panel_light",
+          "lightKind": "point",
+          "position": [
+            1.945,
+            2,
+            -4.735
+          ],
+          "hotspotPosition": [
+            1.945,
+            2.4,
+            -4.735
+          ],
+          "color": "#FFE4BE",
+          "colorTempLabel": "3300K",
+          "intensityMax": 4.2,
+          "distance": 4,
+          "decay": 2,
+          "castShadow": false,
+          "defaultOn": true,
+          "defaultBrightness": 80,
+          "accentGlowSize": [
+            2.2,
+            2.2
+          ]
+        }
+      ],
+      "focus": {
+        "target": [
+          1.9,
+          0.4,
+          -4.8
+        ],
+        "azimuthDeg": 36,
+        "elevationDeg": 48,
+        "zoom": 80
+      },
+      "temperature": 23.8,
+      "humidity": 52
+    },
+    {
+      "id": "master_bath",
+      "name": "主卫",
+      "labelPos": [
+        -4.505,
+        -1.015
+      ],
+      "lights": [
+        {
+          "id": "master_bath",
+          "roomId": "master_bath",
+          "name": "主卫灯",
+          "shortName": "主卫",
+          "fixtureType": "vanity_light",
+          "lightKind": "point",
+          "position": [
+            -4.505,
+            2,
+            -1.015
+          ],
+          "hotspotPosition": [
+            -4.505,
+            2.4,
+            -1.015
+          ],
+          "color": "#FFD9AE",
+          "colorTempLabel": "3000K",
+          "intensityMax": 3.8,
+          "distance": 3.4,
+          "decay": 2,
+          "castShadow": false,
+          "defaultOn": false,
+          "defaultBrightness": 78,
+          "accentGlowSize": [
+            1.8,
+            1.8
+          ]
+        }
+      ],
+      "focus": {
+        "target": [
+          -4.5,
+          0.4,
+          -1
+        ],
+        "azimuthDeg": 40,
+        "elevationDeg": 50,
+        "zoom": 84
+      },
+      "temperature": 25,
+      "humidity": 64
+    },
+    {
+      "id": "guest_bath",
+      "name": "客卫",
+      "labelPos": [
+        -4.505,
+        -2.875
+      ],
+      "lights": [
+        {
+          "id": "guest_bath",
+          "roomId": "guest_bath",
+          "name": "客卫灯",
+          "shortName": "客卫",
+          "fixtureType": "vanity_light",
+          "lightKind": "point",
+          "position": [
+            -4.395,
+            2,
+            -2.875
+          ],
+          "hotspotPosition": [
+            -4.395,
+            2.4,
+            -2.875
+          ],
+          "color": "#FFD9AE",
+          "colorTempLabel": "3000K",
+          "intensityMax": 3.6,
+          "distance": 3.4,
+          "decay": 2,
+          "castShadow": false,
+          "defaultOn": false,
+          "defaultBrightness": 78,
+          "accentGlowSize": [
+            1.8,
+            1.8
+          ]
+        }
+      ],
+      "focus": {
+        "target": [
+          -4.4,
+          0.4,
+          -2.9
+        ],
+        "azimuthDeg": 40,
+        "elevationDeg": 50,
+        "zoom": 84
+      },
+      "temperature": 24.4,
+      "humidity": 62
+    },
+    {
+      "id": "entry",
+      "name": "玄关",
+      "labelPos": [
+        4.235,
+        -4.855
+      ],
+      "lights": [
+        {
+          "id": "entry",
+          "roomId": "entry",
+          "name": "玄关灯",
+          "shortName": "玄关",
+          "fixtureType": "entry_spot",
+          "lightKind": "spot",
+          "position": [
+            4.235,
+            2,
+            -4.855
+          ],
+          "hotspotPosition": [
+            4.235,
+            2.4,
+            -4.855
+          ],
+          "targetOffset": [
+            0.35,
+            -2.36,
+            0
+          ],
+          "color": "#FFC685",
+          "colorTempLabel": "2800K",
+          "intensityMax": 4.4,
+          "distance": 3.8,
+          "decay": 2,
+          "castShadow": false,
+          "defaultOn": true,
+          "defaultBrightness": 76,
+          "accentGlowSize": [
+            1.9,
+            1.9
+          ]
+        }
+      ],
+      "focus": {
+        "target": [
+          4.2,
+          0.4,
+          -4.8
+        ],
+        "azimuthDeg": 30,
+        "elevationDeg": 46,
+        "zoom": 80
+      },
+      "temperature": 21.8,
+      "humidity": 45
+    },
+    {
+      "id": "terrace",
+      "name": "露台",
+      "labelPos": [
+        3.075,
+        5.615
+      ],
+      "lights": [
+        {
+          "id": "terrace",
+          "roomId": "terrace",
+          "name": "露台壁灯",
+          "shortName": "露台",
+          "fixtureType": "wall_sconce",
+          "lightKind": "point",
+          "position": [
+            3.405,
+            2,
+            4.685
+          ],
+          "hotspotPosition": [
+            3.075,
+            2.05,
+            5.615
+          ],
+          "color": "#FFB86A",
+          "colorTempLabel": "2700K",
+          "intensityMax": 4.2,
+          "distance": 4.2,
+          "decay": 2,
+          "castShadow": false,
+          "defaultOn": false,
+          "defaultBrightness": 70,
+          "accentGlowSize": [
+            2.4,
+            2
+          ]
+        }
+      ],
+      "focus": {
+        "target": [
+          3.1,
+          0.3,
+          5.6
+        ],
+        "azimuthDeg": 34,
+        "elevationDeg": 42,
+        "zoom": 74
+      },
+      "temperature": 4.5,
+      "humidity": 80
+    }
+  ],
+  "devices": [
+    {
+      "id": "dev_living_main",
+      "roomId": "living",
+      "name": "客厅主灯",
+      "shortName": "主灯",
+      "category": "lighting",
+      "kind": "light",
+      "lightId": "living_main",
+      "position": [
+        3.205,
+        2.4,
+        2.045
+      ],
+      "defaultOn": true,
+      "powerWatts": 42
+    },
+    {
+      "id": "dev_living_strip",
+      "roomId": "living",
+      "name": "客厅灯带",
+      "shortName": "灯带",
+      "category": "lighting",
+      "kind": "light",
+      "lightId": "living_strip",
+      "position": [
+        4.995,
+        2.4,
+        2.045
+      ],
+      "defaultOn": true,
+      "powerWatts": 18
+    },
+    {
+      "id": "dev_dining_pendant",
+      "roomId": "dining",
+      "name": "餐厅吊灯",
+      "shortName": "吊灯",
+      "category": "lighting",
+      "kind": "light",
+      "lightId": "dining_pendant",
+      "position": [
+        1.795,
+        2.4,
+        -1.575
+      ],
+      "defaultOn": true,
+      "powerWatts": 24
+    },
+    {
+      "id": "dev_master_bed",
+      "roomId": "master_bed",
+      "name": "主卧主灯",
+      "shortName": "主卧",
+      "category": "lighting",
+      "kind": "light",
+      "lightId": "master_bed",
+      "position": [
+        -3.995,
+        2.4,
+        2.475
+      ],
+      "defaultOn": true,
+      "powerWatts": 24
+    },
+    {
+      "id": "dev_bed_nw",
+      "roomId": "bed_nw",
+      "name": "次卧-西北",
+      "shortName": "西北卧",
+      "category": "lighting",
+      "kind": "light",
+      "lightId": "bed_nw",
+      "position": [
+        -4.045,
+        2.4,
+        -5.155
+      ],
+      "defaultOn": false,
+      "powerWatts": 24
+    },
+    {
+      "id": "dev_bed_nm",
+      "roomId": "bed_nm",
+      "name": "次卧-北中",
+      "shortName": "北中卧",
+      "category": "lighting",
+      "kind": "light",
+      "lightId": "bed_nm",
+      "position": [
+        -0.965,
+        2.4,
+        -5.055
+      ],
+      "defaultOn": false,
+      "powerWatts": 24
+    },
+    {
+      "id": "dev_bed_sm",
+      "roomId": "bed_sm",
+      "name": "次卧-南中",
+      "shortName": "南中卧",
+      "category": "lighting",
+      "kind": "light",
+      "lightId": "bed_sm",
+      "position": [
+        -0.485,
+        2.4,
+        2.495
+      ],
+      "defaultOn": true,
+      "powerWatts": 24
+    },
+    {
+      "id": "dev_kitchen",
+      "roomId": "kitchen",
+      "name": "厨房灯",
+      "shortName": "厨房",
+      "category": "lighting",
+      "kind": "light",
+      "lightId": "kitchen",
+      "position": [
+        1.945,
+        2.4,
+        -4.735
+      ],
+      "defaultOn": true,
+      "powerWatts": 24
+    },
+    {
+      "id": "dev_master_bath",
+      "roomId": "master_bath",
+      "name": "主卫灯",
+      "shortName": "主卫",
+      "category": "lighting",
+      "kind": "light",
+      "lightId": "master_bath",
+      "position": [
+        -4.505,
+        2.4,
+        -1.015
+      ],
+      "defaultOn": false,
+      "powerWatts": 24
+    },
+    {
+      "id": "dev_guest_bath",
+      "roomId": "guest_bath",
+      "name": "客卫灯",
+      "shortName": "客卫",
+      "category": "lighting",
+      "kind": "light",
+      "lightId": "guest_bath",
+      "position": [
+        -4.395,
+        2.4,
+        -2.875
+      ],
+      "defaultOn": false,
+      "powerWatts": 24
+    },
+    {
+      "id": "dev_entry",
+      "roomId": "entry",
+      "name": "玄关灯",
+      "shortName": "玄关",
+      "category": "lighting",
+      "kind": "light",
+      "lightId": "entry",
+      "position": [
+        4.235,
+        2.4,
+        -4.855
+      ],
+      "defaultOn": true,
+      "powerWatts": 24
+    },
+    {
+      "id": "dev_terrace",
+      "roomId": "terrace",
+      "name": "露台壁灯",
+      "shortName": "露台",
+      "category": "lighting",
+      "kind": "light",
+      "lightId": "terrace",
+      "position": [
+        3.075,
+        2.05,
+        5.615
+      ],
+      "defaultOn": false,
+      "powerWatts": 24
+    },
+    {
+      "id": "ac_living",
+      "roomId": "living",
+      "name": "客厅立式空调",
+      "shortName": "客厅空调",
+      "category": "climate",
+      "kind": "ac",
+      "position": [
+        4.84,
+        1.95,
+        0.02
+      ],
+      "defaultOn": true,
+      "defaultTemp": 25,
+      "powerWatts": 1120
+    },
+    {
+      "id": "ac_master",
+      "roomId": "master_bed",
+      "name": "主卧壁挂空调",
+      "shortName": "主卧空调",
+      "category": "climate",
+      "kind": "ac",
+      "position": [
+        -2.28,
+        2.05,
+        2.48
+      ],
+      "defaultOn": false,
+      "defaultTemp": 24,
+      "powerWatts": 760
+    },
+    {
+      "id": "ac_bed_nw",
+      "roomId": "bed_nw",
+      "name": "西北次卧空调",
+      "shortName": "西北空调",
+      "category": "climate",
+      "kind": "ac",
+      "position": [
+        -2.62,
+        2.05,
+        -5.22
+      ],
+      "defaultOn": false,
+      "defaultTemp": 24,
+      "powerWatts": 680
+    },
+    {
+      "id": "ac_bed_nm",
+      "roomId": "bed_nm",
+      "name": "北中次卧空调",
+      "shortName": "北中空调",
+      "category": "climate",
+      "kind": "ac",
+      "position": [
+        -2.27,
+        2.05,
+        -5.11
+      ],
+      "defaultOn": false,
+      "defaultTemp": 24,
+      "powerWatts": 680
+    },
+    {
+      "id": "ac_bed_sm",
+      "roomId": "bed_sm",
+      "name": "南中次卧空调",
+      "shortName": "南中空调",
+      "category": "climate",
+      "kind": "ac",
+      "position": [
+        0.94,
+        2.05,
+        2.5
+      ],
+      "defaultOn": false,
+      "defaultTemp": 24,
+      "powerWatts": 680
+    },
+    {
+      "id": "curtain_living",
+      "roomId": "living",
+      "name": "客厅纱帘",
+      "shortName": "客厅窗帘",
+      "category": "curtain",
+      "kind": "curtain",
+      "position": [
+        3.31,
+        1.55,
+        4.12
+      ],
+      "defaultPosition": 65,
+      "powerWatts": 12
+    },
+    {
+      "id": "curtain_master",
+      "roomId": "master_bed",
+      "name": "主卧窗帘",
+      "shortName": "主卧窗帘",
+      "category": "curtain",
+      "kind": "curtain",
+      "position": [
+        -3.93,
+        1.55,
+        4.12
+      ],
+      "defaultPosition": 35,
+      "powerWatts": 12
+    },
+    {
+      "id": "curtain_bed_nw",
+      "roomId": "bed_nw",
+      "name": "西北卧窗帘",
+      "shortName": "西北窗帘",
+      "category": "curtain",
+      "kind": "curtain",
+      "position": [
+        -4.04,
+        1.55,
+        -6.51
+      ],
+      "defaultPosition": 20,
+      "powerWatts": 10
+    },
+    {
+      "id": "curtain_bed_sm",
+      "roomId": "bed_sm",
+      "name": "南中卧窗帘",
+      "shortName": "南中窗帘",
+      "category": "curtain",
+      "kind": "curtain",
+      "position": [
+        -0.54,
+        1.55,
+        4.12
+      ],
+      "defaultPosition": 45,
+      "powerWatts": 10
+    },
+    {
+      "id": "lock_entry",
+      "roomId": "entry",
+      "name": "入户门锁",
+      "shortName": "入户门锁",
+      "category": "security",
+      "kind": "lock",
+      "position": [
+        4.04,
+        1.52,
+        -6.48
+      ],
+      "defaultOn": true,
+      "defaultLabel": "已关闭 · 已上锁",
+      "powerWatts": 1
+    },
+    {
+      "id": "cam_pet",
+      "roomId": "terrace",
+      "name": "智能宠物小屋",
+      "shortName": "双路监控",
+      "category": "security",
+      "kind": "camera",
+      "position": [
+        1.55,
+        1.35,
+        5.85
+      ],
+      "defaultOn": true,
+      "defaultLabel": "双路在线",
+      "powerWatts": 14
+    },
+    {
+      "id": "spk_living",
+      "roomId": "living",
+      "name": "客厅音箱",
+      "shortName": "客厅音箱",
+      "category": "media",
+      "kind": "speaker",
+      "position": [
+        4.9,
+        0.95,
+        2.95
+      ],
+      "defaultOn": true,
+      "powerWatts": 16
+    },
+    {
+      "id": "spk_master",
+      "roomId": "master_bed",
+      "name": "主卧音箱",
+      "shortName": "主卧音箱",
+      "category": "media",
+      "kind": "speaker",
+      "position": [
+        -5.36,
+        0.85,
+        1.25
+      ],
+      "defaultOn": false,
+      "powerWatts": 10
+    },
+    {
+      "id": "host_nas",
+      "roomId": "entry",
+      "name": "群晖 NAS",
+      "shortName": "群晖 NAS",
+      "category": "power",
+      "kind": "compute",
+      "hostId": "nas",
+      "position": [
+        4.88,
+        1.25,
+        -4.6
+      ],
+      "defaultOn": true,
+      "powerWatts": 28
+    },
+    {
+      "id": "host_win",
+      "roomId": "bed_sm",
+      "name": "Windows 主机",
+      "shortName": "Win 主机",
+      "category": "power",
+      "kind": "compute",
+      "hostId": "win",
+      "position": [
+        -1.12,
+        1.25,
+        0.45
+      ],
+      "defaultOn": true,
+      "powerWatts": 96
+    },
+    {
+      "id": "host_mac",
+      "roomId": "bed_nm",
+      "name": "Mac 服务器",
+      "shortName": "Mac 服务器",
+      "category": "power",
+      "kind": "compute",
+      "hostId": "mac",
+      "position": [
+        -0.2,
+        1.25,
+        -3.65
+      ],
+      "defaultOn": true,
+      "powerWatts": 19
+    },
+    {
+      "id": "app_fridge",
+      "roomId": "dining",
+      "name": "双门冰箱",
+      "shortName": "双门冰箱",
+      "category": "appliance",
+      "kind": "appliance",
+      "position": [
+        5.2,
+        1.98,
+        -1.43
+      ],
+      "defaultOn": true,
+      "defaultLabel": "冷藏 4°C",
+      "powerWatts": 62
+    },
+    {
+      "id": "app_washer",
+      "roomId": "terrace",
+      "name": "滚筒洗衣机",
+      "shortName": "洗衣机",
+      "category": "appliance",
+      "kind": "appliance",
+      "position": [
+        4.58,
+        1.15,
+        5.88
+      ],
+      "defaultOn": false,
+      "defaultLabel": "待机中",
+      "powerWatts": 5
+    }
+  ]
+}

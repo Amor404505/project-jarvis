@@ -587,7 +587,7 @@ export function SmartHomePage({
 
         <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
           <button type="button" className="btn-secondary" onClick={onOpen3D}>
-            <Layers size={15} /> 打开 3D 数字孪生
+            <Layers size={15} /> 打开 3D 空间
           </button>
           {isAdmin && (
             <button type="button" className="btn-secondary" onClick={openHaModal}>
